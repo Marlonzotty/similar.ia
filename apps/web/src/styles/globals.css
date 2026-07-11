@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary-bordeaux: #5a1e2d;
+  --color-primary-bordeaux-2: #8c3b52;
+  --color-surface-warm-beige: #dbc7bc;
+  --color-surface-cream: #f6f1ec;
+  --color-ink-charcoal: #2b2528;
+  --color-accent-soft-gold: #d4b48c;
+  --color-border-muted: #dcccbf;
+  --color-success-deep: #3d6b57;
+  --color-danger-wine: #7b2433;
+  --font-display: "Playfair Display", "Iowan Old Style", "Palatino Linotype", serif;
+  --font-interface: "Inter", "Aptos", "Segoe UI", sans-serif;
+}
+
+:root {
+  --color-accent-gold: var(--color-accent-soft-gold);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--color-surface-cream);
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-interface), sans-serif;
+  color: var(--color-ink-charcoal);
+  background:
+    radial-gradient(circle at top right, rgba(212, 180, 140, 0.2), transparent 28%),
+    radial-gradient(circle at bottom left, rgba(140, 59, 82, 0.08), transparent 24%),
+    linear-gradient(180deg, rgba(246, 241, 236, 1) 0%, rgba(239, 228, 217, 0.96) 100%);
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background:
+    linear-gradient(135deg, rgba(140, 59, 82, 0.045), transparent 32%),
+    radial-gradient(circle at 20% 20%, rgba(212, 180, 140, 0.12), transparent 18%),
+    radial-gradient(circle at 85% 15%, rgba(140, 59, 82, 0.06), transparent 18%);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(140, 59, 82, 0.18);
+  color: var(--color-ink-charcoal);
+}
+
+:focus-visible {
+  outline: 3px solid rgba(212, 180, 140, 0.95);
+  outline-offset: 2px;
+}
+
+button,
+input,
+textarea,
+select,
+a {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+button:disabled {
+  transform: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: 1rem;
+  z-index: 50;
+  transform: translateY(-220%);
+  border-radius: 999px;
+  background: var(--color-primary-bordeaux);
+  color: white;
+  padding: 0.8rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

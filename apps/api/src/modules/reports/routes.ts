@@ -1,0 +1,178 @@
+import type { FastifyInstance } from "fastify";
+import { reportStatusValues } from "@similiaria/domain";
+import { z } from "zod";
+import { createReportSchema, updateReportSchema } from "./schemas";
+import {
+  buildReportDetail,
+  buildReportDownloadContent,
+  canAccessReport,
+  createReportService,
+  getReportService,
+  listReportsService,
+  logReportDownloadRequested,
+  logReportViewed,
+  updateReportService,
+  getReportCreditCost
+} from "./service";
+import { consumeCreditsForLaud } from "../credits/repository";
+import { getActorFromRequest } from "../auth/plugin";
+import { generateLegalTopicsSchema } from "../agent/schemas";
+import { generateLegalTopicsService, validateLegalTopicsRateLimit } from "../agent/service";
+
+export async function registerReportRoutes(app: FastifyInstance) {
+  app.get(
+    "/api/v1/admin/reports",
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
+    async () => {
+      return {
+        items: listReportsService(),
+        availableStatuses: reportStatusValues
+      };
+    }
+  );
+
+  app.get(
+    "/api/v1/admin/reports/:id",
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
+    async (request, reply) => {
+      const params = z.object({ id: z.string() }).parse(request.params);
+      const report = getReportService(params.id);
+
+      if (!report) {
+        return reply.code(404).send({ message: "Report not found" });
+      }
+
+      return report;
+    }
+  );
+
+  app.post(
+    "/api/v1/admin/reports",
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
+    async (request, reply) => {
+      const actor = getActorFromRequest(request);
+      const input = createReportSchema.parse(request.body);
+      const report = createReportService(input, actor);
+
+      return reply.code(201).send({
+        id: report.id,
+        status: report.status
+      });
+    }
+  );
+
+  app.patch(
+    "/api/v1/admin/reports/:id",
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
+    async (request, reply) => {
+      const actor = getActorFromRequest(request);
+      const params = z.object({ id: z.string() }).parse(request.params);
+      const input = updateReportSchema.parse(request.body);
+      const report = updateReportService(params.id, input, actor);
+
+      if (!report) {
+        return reply.code(404).send({ message: "Report not found" });
+      }
+
+      return report;
+    }
+  );
+
+  app.get(
+    "/api/v1/reports/:id",
+    { preHandler: app.requireRole({ allow: ["client", "reviewer", "admin"] }) },
+    async (request, reply) => {
+      const actor = getActorFromRequest(request);
+      const params = z.object({ id: z.string() }).parse(request.params);
+      const report = getReportService(params.id);
+
+      if (!report) {
+        return reply.code(404).send({ message: "Report not found" });
+      }
+
+      if (!canAccessReport(report, actor.role)) {
+        return reply.code(403).send({ message: "Clients can only access published reports" });
+      }
+
+      let creditsRemaining: number | undefined;
+      if (actor.role === "client") {
+        const consumption = await consumeCreditsForLaud(actor.id, report.id, getReportCreditCost(report));
+        if (!consumption.ok) {
+          return reply.code(402).send({
+            message: "Créditos insuficientes para ler este laudo.",
+            creditsRequired: getReportCreditCost(report),
+            creditsAvailable: consumption.balance
+          });
+        }
+        creditsRemaining = consumption.balance;
+      }
+
+      logReportViewed(report, actor);
+      return {
+        ...buildReportDetail(report),
+        ...(creditsRemaining === undefined ? {} : { creditsRemaining })
+      };
+    }
+  );
+
+  app.get(
+    "/api/v1/reports/:id/download",
+    { preHandler: app.requireRole({ allow: ["client", "reviewer", "admin"] }) },
+    async (request, reply) => {
+      const actor = getActorFromRequest(request);
+      const params = z.object({ id: z.string() }).parse(request.params);
+      const report = getReportService(params.id);
+
+      if (!report) {
+        return reply.code(404).send({ message: "Report not found" });
+      }
+
+      if (!canAccessReport(report, actor.role)) {
+        return reply.code(403).send({ message: "Clients can only download published reports" });
+      }
+
+      if (!report.file.uploaded || report.file.malwareScanStatus !== "clean") {
+        return reply.code(410).send({ message: "Report file is not available for download" });
+      }
+
+      logReportDownloadRequested(report, actor);
+
+      return reply
+        .header("content-type", "application/pdf")
+        .header(
+          "content-disposition",
+          `attachment; filename="${report.file.originalFilename ?? `${report.id}.pdf`}"`
+        )
+        .send(buildReportDownloadContent(report));
+    }
+  );
+
+  app.post(
+    "/api/v1/reports/:id/legal-topics",
+    { preHandler: app.requireRole({ allow: ["client", "reviewer", "admin"] }) },
+    async (request, reply) => {
+      const actor = getActorFromRequest(request);
+      const params = z.object({ id: z.string() }).parse(request.params);
+      const report = getReportService(params.id);
+
+      if (!report) {
+        return reply.code(404).send({ message: "Report not found" });
+      }
+
+      if (!canAccessReport(report, actor.role)) {
+        return reply.code(403).send({ message: "Clients can only generate topics for published reports" });
+      }
+
+      const rateLimitError = validateLegalTopicsRateLimit(actor);
+
+      if (rateLimitError) {
+        return reply.code(429).send({ message: rateLimitError.message });
+      }
+
+      const body = generateLegalTopicsSchema.parse(request.body ?? {});
+      const response = await generateLegalTopicsService(report, body, actor, request.log);
+
+      return reply.code(200).send(response);
+    }
+  );
+}

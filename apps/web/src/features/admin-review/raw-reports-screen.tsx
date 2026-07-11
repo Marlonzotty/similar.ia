@@ -1,0 +1,183 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AppShell } from "../../components/layout/app-shell";
+import { MetricCard, StatePanel } from "../../components/ui/states";
+import {
+  approveRawReport,
+  downloadRawReportPdf,
+  getIngestionStatus,
+  listRawReports,
+  type IngestionStatusResponse,
+  type RawReportItem
+} from "../../lib/api-client";
+import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+
+export function RawReportsScreen() {
+  const [items, setItems] = useState<RawReportItem[]>([]);
+  const [status, setStatus] = useState<IngestionStatusResponse | null>(null);
+  const [query, setQuery] = useState("");
+  const [activeQuery, setActiveQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionId, setActionId] = useState<string | null>(null);
+  const pageSize = 20;
+  const storedUser = getStoredSessionUser();
+  const isAdmin = storedUser?.role === "admin";
+  const isInternal = storedUser?.role === "admin" || storedUser?.role === "reviewer";
+
+  const load = useCallback(async () => {
+    const token = getStoredSessionToken();
+    if (!token) {
+      setError("Sessão administrativa obrigatória.");
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const reportsResponse = await listRawReports(token, activeQuery, page, pageSize);
+      if (isInternal) {
+        setStatus(await getIngestionStatus(token));
+      }
+      setItems(reportsResponse.items);
+      setTotal(reportsResponse.pagination.total);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Falha ao carregar a base bruta.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeQuery, isInternal, page]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function openPdf(item: RawReportItem) {
+    const token = getStoredSessionToken();
+    const blob = await downloadRawReportPdf(item.id, token);
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  async function approve(item: RawReportItem) {
+    if (!isAdmin || item.approvalStatus === "approved") {
+      return;
+    }
+
+    if (!window.confirm("Aprovar este laudo e disponibilizá-lo para todos os usuários?")) {
+      return;
+    }
+
+    setActionId(item.id);
+    setError(null);
+    try {
+      await approveRawReport(item.id, getStoredSessionToken());
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, approvalStatus: "approved", approvedAt: new Date().toISOString() } : entry));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Não foi possível aprovar o laudo.");
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  const totals = status?.totals;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <AppShell
+      description="PDFs preservados por hash, OCR seletivo, texto por página e preparação para análise e similaridade."
+      eyebrow="Ingestão documental"
+      title={isAdmin ? "Base de laudos brutos" : "Laudos disponíveis"}
+    >
+      {isInternal ? (
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <MetricCard label="Documentos" value={totals?.total ?? "0"} />
+        <MetricCard label="Extraídos" value={totals?.extracted ?? "0"} />
+        <MetricCard label="OCR pronto" value={totals?.ocrDone ?? "0"} />
+        <MetricCard label="Qualidade OK" value={totals?.passed ?? "0"} />
+        <MetricCard label="Revisar" value={totals?.needsReview ?? "0"} />
+        <MetricCard label="Falhas" value={totals?.failed ?? "0"} />
+      </section>
+      ) : null}
+
+      <form
+        className="mt-6 flex flex-col gap-3 rounded-[28px] border border-border-muted bg-surface-warm/70 p-5 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setPage(1);
+          setActiveQuery(query.trim());
+        }}
+      >
+        <input
+          className="min-w-0 flex-1 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar no texto extraído dos laudos"
+          value={query}
+        />
+        <button className="rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white" type="submit">
+          Pesquisar
+        </button>
+      </form>
+
+      {loading ? <p className="mt-6 text-sm text-ink-charcoal/70">Carregando base persistente...</p> : null}
+      {error ? (
+        <div className="mt-6"><StatePanel description={error} title="Base bruta indisponível" tone="danger" /></div>
+      ) : null}
+
+      {!loading && !error && items.length === 0 ? (
+        <div className="mt-6"><StatePanel description="Aguarde a ingestão ou altere o termo pesquisado." title="Nenhum laudo encontrado" /></div>
+      ) : null}
+
+      {!loading && !error && items.length ? (
+        <section className="mt-6 space-y-4">
+          {items.map((item) => (
+            <article className="rounded-[24px] border border-border-muted bg-white p-5 shadow-panel" key={item.id}>
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="min-w-0">
+                  <h2 className="break-words font-semibold text-bordeaux">{item.filename}</h2>
+                  <p className="mt-2 text-xs uppercase tracking-[0.14em] text-bordeaux-soft">
+                    {item.pageCount} páginas · {item.ocrApplied ? "OCR aplicado" : "texto original"} · qualidade {item.qualityStatus}
+                  </p>
+                  <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
+                    {item.approvalStatus === "approved" ? "Aprovado · visível para todos" : "Aguardando aprovação do Admin"}
+                  </span>
+                  <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink-charcoal/75">{item.snippet}</p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
+                  <button
+                    className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux hover:bg-bordeaux/5"
+                    onClick={() => void openPdf(item)}
+                    type="button"
+                  >
+                    Abrir PDF
+                  </button>
+                  {isAdmin && item.approvalStatus !== "approved" ? (
+                    <button
+                      className="rounded-full bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={actionId === item.id}
+                      onClick={() => void approve(item)}
+                      type="button"
+                    >
+                      {actionId === item.id ? "Aprovando..." : "Aprovar e disponibilizar"}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </article>
+          ))}
+
+          <div className="flex items-center justify-between rounded-2xl border border-border-muted bg-surface-warm/70 px-4 py-3 text-sm">
+            <button disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} type="button">Anterior</button>
+            <span>Página {page} de {pageCount} · {total} resultados</span>
+            <button disabled={page >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} type="button">Próxima</button>
+          </div>
+        </section>
+      ) : null}
+    </AppShell>
+  );
+}

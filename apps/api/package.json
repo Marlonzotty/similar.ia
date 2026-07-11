@@ -1,0 +1,33 @@
+{
+  "name": "@similiaria/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts",
+    "test:integration": "tsx --test src/modules/auth/auth.integration.test.ts src/modules/auth/auth.security.integration.test.ts",
+    "test:e2e": "tsx --test src/report-flow.e2e.test.ts",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "ingest:laudos": "tsx src/cli/ingest-laudos.ts",
+    "ingest:status": "tsx src/cli/ingestion-status.ts"
+  },
+  "dependencies": {
+    "@similiaria/domain": "0.1.0",
+    "@types/nodemailer": "^8.0.1",
+    "@visulima/disposable-email-domains": "^1.0.0",
+    "fastify": "^5.1.0",
+    "nodemailer": "^9.0.3",
+    "pg": "^8.22.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@types/pg": "^8.20.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "similiaria",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w apps/web",
+    "dev:api": "npm run dev -w apps/api",
+    "build": "npm run build --workspaces",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces",
+    "test:api": "npm run test -w apps/api",
+    "test:e2e": "npm run test:e2e -w apps/api",
+    "db:migrate": "npm run db:migrate -w apps/api",
+    "ingest:laudos": "npm run ingest:laudos -w apps/api --",
+    "ingest:status": "npm run ingest:status -w apps/api --",
+    "db:seed": "echo \"Pending seed runner setup\""
+  }
+}

@@ -1,0 +1,393 @@
+"use client";
+
+import { clearStoredSession, getStoredSessionToken, type SessionUser } from "./auth";
+import type { LegalTopicsResponse, ReportDetail, SearchFilters, SearchResultItem } from "@similiaria/domain";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3333";
+
+type ApiRequestOptions = {
+  method?: "GET" | "POST" | "PATCH";
+  body?: unknown;
+  token?: string | null;
+};
+
+type ApiErrorPayload = {
+  message?: string;
+  issues?: Array<{
+    path?: string;
+    message?: string;
+  }>;
+};
+
+async function request<T>(path: string, options: ApiRequestOptions = {}) {
+  const headers: Record<string, string> = {
+    ...(options.token ? { authorization: `Bearer ${options.token}` } : {})
+  };
+
+  if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+    cache: "no-store"
+  });
+
+  if (response.status === 401) {
+    clearStoredSession();
+  }
+
+  if (!response.ok) {
+    let message = "Falha ao comunicar com a API.";
+
+    try {
+      const payload = (await response.json()) as ApiErrorPayload;
+      if (payload.message) {
+        message = payload.message;
+      }
+
+      if (payload.issues?.length) {
+        const issueText = payload.issues
+          .map((issue) => {
+            if (issue.path && issue.message) {
+              return `${issue.path}: ${issue.message}`;
+            }
+
+            return issue.message ?? issue.path ?? "";
+          })
+          .filter(Boolean)
+          .join(" | ");
+
+        if (issueText) {
+          message = `${message} (${issueText})`;
+        }
+      }
+    } catch {
+      // noop
+    }
+
+    throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return null as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export type AdminReport = {
+  id: string;
+  title: string;
+  status: string;
+  stateCode: string;
+  regionCode: string;
+  documentYear: number;
+  jobTitle: string;
+  cboCode: string;
+  cnaeCode: string;
+  workActivity: string;
+  documentType: string;
+  thesisType: string;
+  sourceName: string;
+  technicalSummary: string;
+  conclusionText: string;
+  harmfulAgentIds: string[];
+  isSensitive: boolean;
+  hasPersonalData: boolean;
+  anonymizationStatus: "not_required" | "pending" | "sanitized" | "blocked";
+  reviewNote: string | null;
+  qualityScore: number | null;
+  qualityNotes: string | null;
+  creditCost?: number;
+  reviewedBy: string | null;
+  publishedAt: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  file: {
+    uploaded: boolean;
+    malwareScanStatus: "pending" | "clean" | "flagged" | "failed";
+    id?: string | null;
+    originalFilename?: string | null;
+    mimeType?: string | null;
+    sizeBytes?: number | null;
+  };
+};
+
+export type LoginResponse = {
+  user: SessionUser;
+  session: {
+    token: string;
+  };
+};
+
+export type SignupResponse = {
+  message: string;
+  email: string;
+  emailVerified: boolean;
+  user?: SessionUser;
+  session?: { token: string };
+};
+
+export async function login(email: string, password: string) {
+  return request<LoginResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: { email, password }
+  });
+}
+
+export async function signup(name: string, email: string, password: string) {
+  return request<SignupResponse>("/api/v1/auth/signup", {
+    method: "POST",
+    body: { name, email, password }
+  });
+}
+
+export async function verifyEmail(token: string) {
+  return request<{ message: string }>("/api/v1/auth/verify-email", {
+    method: "POST",
+    body: { token }
+  });
+}
+
+export async function changePassword(token: string | null, currentPassword: string, newPassword: string) {
+  return request<void>("/api/v1/auth/change-password", {
+    method: "POST",
+    token,
+    body: { currentPassword, newPassword }
+  });
+}
+
+export async function logout(token: string | null) {
+  return request("/api/v1/auth/logout", {
+    method: "POST",
+    token
+  });
+}
+
+export async function getMe(token: string | null) {
+  return request<{ user: SessionUser }>("/api/v1/auth/me", {
+    token
+  });
+}
+
+export async function listAdminReports(token: string | null) {
+  return request<{ items: AdminReport[]; availableStatuses: string[] }>("/api/v1/admin/reports", {
+    token
+  });
+}
+
+export async function getAdminReport(id: string, token: string | null) {
+  return request<AdminReport>(`/api/v1/admin/reports/${id}`, {
+    token
+  });
+}
+
+export async function createAdminReport(token: string | null, body: Record<string, unknown>) {
+  return request<{ id: string; status: string }>("/api/v1/admin/reports", {
+    method: "POST",
+    token,
+    body
+  });
+}
+
+export async function updateAdminReport(id: string, token: string | null, body: Record<string, unknown>) {
+  return request<AdminReport>(`/api/v1/admin/reports/${id}`, {
+    method: "PATCH",
+    token,
+    body
+  });
+}
+
+export async function uploadAdminReportFile(
+  id: string,
+  token: string | null,
+  file: { filename: string; mimeType: string; sizeBytes: number; contentBase64: string }
+) {
+  return request<{ fileId: string; ocrStatus: string; scanStatus: string }>(`/api/v1/admin/reports/${id}/file`, {
+    method: "POST",
+    token,
+    body: file
+  });
+}
+
+export async function transitionAdminReport(
+  id: string,
+  action: "submit-review" | "approve" | "reject" | "request-complement" | "publish",
+  token: string | null,
+  body: { note?: string; reason?: string }
+) {
+  return request<{ status: string; publishedAt?: string }>(`/api/v1/admin/reports/${id}/${action}`, {
+    method: "POST",
+    token,
+    body
+  });
+}
+
+export async function ensureAuthenticatedRole() {
+  const token = getStoredSessionToken();
+
+  if (!token) {
+    return null;
+  }
+
+  return getMe(token);
+}
+
+export type SearchFiltersResponse = {
+  cboCodes: string[];
+  cnaeCodes: string[];
+  stateCodes: string[];
+  years: number[];
+  documentTypes: string[];
+  thesisTypes: string[];
+  harmfulAgents: Array<{ id: string; label: string }>;
+};
+
+export type SearchResponse = {
+  items: SearchResultItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+};
+
+export async function getSearchFilters(token: string | null) {
+  return request<SearchFiltersResponse>("/api/v1/search/filters", {
+    token
+  });
+}
+
+export async function searchReports(
+  token: string | null,
+  body: {
+    query: string;
+    filters: Partial<SearchFilters>;
+    page?: number;
+    pageSize?: number;
+  }
+) {
+  return request<SearchResponse>("/api/v1/search", {
+    method: "POST",
+    token,
+    body
+  });
+}
+
+export async function getReportDetail(id: string, token: string | null) {
+  return request<ReportDetail>(`/api/v1/reports/${id}`, {
+    token
+  });
+}
+
+export async function downloadReportPdf(id: string, token: string | null) {
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports/${id}/download`, {
+    method: "GET",
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
+    cache: "no-store"
+  });
+
+  if (response.status === 401) {
+    clearStoredSession();
+  }
+
+  if (!response.ok) {
+    let message = "Falha ao baixar o PDF.";
+
+    try {
+      const payload = (await response.json()) as { message?: string };
+      if (payload.message) {
+        message = payload.message;
+      }
+    } catch {
+      // noop
+    }
+
+    throw new Error(message);
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: response.headers.get("content-disposition")?.match(/filename="?(.*?)"?$/)?.[1] ?? `${id}.pdf`
+  };
+}
+
+export async function generateLegalTopics(
+  id: string,
+  token: string | null,
+  body: { objective: string }
+) {
+  return request<LegalTopicsResponse>(`/api/v1/reports/${id}/legal-topics`, {
+    method: "POST",
+    token,
+    body
+  });
+}
+
+export type RawReportItem = {
+  id: string;
+  filename: string;
+  pageCount: number;
+  ocrApplied: boolean;
+  qualityStatus: string;
+  approvalStatus: "pending" | "approved";
+  approvedAt: string | null;
+  characterCount: string;
+  analysisStatus: string;
+  score: number;
+  snippet: string;
+  createdAt: string;
+};
+
+export type IngestionStatusResponse = {
+  totals?: {
+    total: string;
+    ocrDone: string;
+    extracted: string;
+    passed: string;
+    needsReview: string;
+    failed: string;
+    analysisPending: string;
+  };
+  latestRun: Record<string, unknown> | null;
+};
+
+export async function getIngestionStatus(token: string | null) {
+  return request<IngestionStatusResponse>("/api/v1/admin/ingestion/status", { token });
+}
+
+export async function listRawReports(token: string | null, query = "", page = 1, pageSize = 20) {
+  const parameters = new URLSearchParams({ query, page: String(page), pageSize: String(pageSize) });
+  return request<{
+    items: RawReportItem[];
+    pagination: { page: number; pageSize: number; total: number };
+  }>(`/api/v1/admin/raw-reports?${parameters.toString()}`, { token });
+}
+
+export async function approveRawReport(id: string, token: string | null) {
+  return request<{ id: string; approvalStatus: "approved"; approvedAt: string }>(`/api/v1/admin/raw-reports/${id}/approve`, {
+    method: "POST",
+    token
+  });
+}
+
+export async function downloadRawReportPdf(id: string, token: string | null) {
+  const response = await fetch(`${API_BASE_URL}/api/v1/admin/raw-reports/${id}/file`, {
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
+    cache: "no-store"
+  });
+
+  if (!response.ok) {
+    throw new Error("Não foi possível abrir o PDF bruto.");
+  }
+
+  return response.blob();
+}
