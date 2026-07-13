@@ -8,7 +8,11 @@
     ],
     "jsx": "preserve",
     "incremental": true,
-    "allowJs": true
+    "allowJs": true,
+    "baseUrl": "../..",
+    "paths": {
+      "@similiaria/domain": ["packages/domain/src/index.ts"]
+    }
   },
   "include": [
     "next-env.d.ts",
