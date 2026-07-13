@@ -9,9 +9,6 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "isolatedModules": true,
-    "paths": {
-      "@similiaria/domain": ["packages/domain/src/index.ts"]
-    }
+    "isolatedModules": true
   }
 }
