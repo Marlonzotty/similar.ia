@@ -10,10 +10,8 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "baseUrl": ".",
     "paths": {
       "@similiaria/domain": ["packages/domain/src/index.ts"]
     }
   }
 }
-
