@@ -2,16 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AppShell } from "../../components/layout/app-shell";
-import { MetricCard, StatePanel } from "../../components/ui/states";
-import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import { getStoredSessionToken, getStoredSessionUser, type SessionUser } from "../../lib/auth";
 import {
   getSearchFilters,
   searchReports,
   type SearchFiltersResponse,
   type SearchResponse
 } from "../../lib/api-client";
-import type { SearchFilters } from "@similiaria/domain";
+import type { SearchFilters, SearchResultItem } from "@similiaria/domain";
 
 const emptyFilters: SearchFilters = {
   cnaeCodes: [],
@@ -23,96 +21,89 @@ const emptyFilters: SearchFilters = {
   thesisTypes: []
 };
 
-function formatField(field: string) {
-  if (field === "technicalSummary") {
-    return "resumo tecnico";
-  }
+const thesisLabels: Record<string, string> = {
+  referencia_externa: "Referência externa",
+  adicional_insalubridade: "Adicional de insalubridade",
+  aposentadoria_especial: "Aposentadoria especial",
+  nr17_ergonomia: "Ergonomia / NR-17",
+  equiparacao_salarial: "Equiparação salarial",
+  dano_moral: "Dano moral"
+};
 
-  if (field === "harmfulAgents") {
-    return "agentes nocivos";
-  }
+const documentTypeLabels: Record<string, string> = {
+  laudo_pericial: "Laudo pericial",
+  ppp: "PPP",
+  ltcat: "LTCAT"
+};
 
-  if (field === "conclusionText") {
-    return "conclusao tecnica";
-  }
+const harmfulAgentLabels: Record<string, string> = {
+  noise: "Ruído",
+  heat: "Calor",
+  fumes: "Fumos metálicos"
+};
 
-  if (field === "workActivity") {
-    return "atividade";
-  }
+const fieldLabels: Record<string, string> = {
+  title: "título",
+  technicalSummary: "resumo técnico",
+  conclusionText: "conclusão",
+  workActivity: "atividade",
+  thesisType: "tese",
+  harmfulAgents: "agentes nocivos"
+};
 
-  return field;
+function labelFor(map: Record<string, string>, key: string) {
+  return map[key] ?? key;
 }
 
-function MultiSelect({
+function toggleValue(values: string[], value: string) {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+}
+
+function toggleNumberValue(values: number[], value: number) {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+}
+
+function FilterGroup({
   label,
-  options,
-  values,
-  onToggle
+  children
 }: {
   label: string;
-  options: Array<{ value: string; label: string }>;
-  values: string[];
-  onToggle: (value: string) => void;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-3">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bordeaux-soft">{label}</p>
-      <div className="flex flex-wrap gap-2">
-        {options.length ? (
-          options.map((option) => {
-            const active = values.includes(option.value);
-
-            return (
-              <button
-                key={option.value}
-                className={`rounded-full border px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] transition ${
-                  active
-                    ? "border-bordeaux bg-bordeaux text-white"
-                    : "border-border-muted bg-white text-ink-charcoal hover:bg-bordeaux/5"
-                }`}
-                onClick={() => onToggle(option.value)}
-                type="button"
-              >
-                {option.label}
-              </button>
-            );
-          })
-        ) : (
-          <p className="text-sm text-ink-charcoal/55">Sem opcoes disponiveis.</p>
-        )}
-      </div>
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-surface-warm">{label}</p>
+      <div className="mt-2.5 flex flex-wrap gap-2">{children}</div>
     </div>
   );
 }
 
-function toggleStringFilter(
-  filters: SearchFilters,
-  key: keyof Omit<SearchFilters, "years">,
-  value: string
-): SearchFilters {
-  const currentValues = filters[key] as string[];
-  const nextValues = currentValues.includes(value)
-    ? currentValues.filter((item) => item !== value)
-    : [...currentValues, value];
-
-  return {
-    ...filters,
-    [key]: nextValues
-  };
+function FilterChip({
+  active,
+  label,
+  onToggle
+}: {
+  active: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+        active
+          ? "border-surface-warm bg-surface-warm text-bordeaux"
+          : "border-surface-cream/40 text-surface-cream/90 hover:border-surface-warm hover:text-white"
+      }`}
+      aria-pressed={active}
+      onClick={onToggle}
+      type="button"
+    >
+      {label}
+    </button>
+  );
 }
 
-function toggleYearFilter(filters: SearchFilters, year: number): SearchFilters {
-  const nextYears = filters.years.includes(year)
-    ? filters.years.filter((item) => item !== year)
-    : [...filters.years, year];
-
-  return {
-    ...filters,
-    years: nextYears
-  };
-}
-
-function countActiveFilters(filters: SearchFilters) {
+function activeFilterCount(filters: SearchFilters) {
   return (
     filters.cnaeCodes.length +
     filters.cboCodes.length +
@@ -124,6 +115,68 @@ function countActiveFilters(filters: SearchFilters) {
   );
 }
 
+function ResultCard({ item, rank, showCreditCost }: { item: SearchResultItem; rank: number; showCreditCost: boolean }) {
+  const external = item.metadata.thesisType === "referencia_externa";
+  const creditCost = item.creditCost ?? (external ? null : 1);
+  const locationDate = [item.metadata.stateCode, item.metadata.documentYear > 0 ? item.metadata.documentYear : null].filter(Boolean).join(" · ");
+  const details = [
+    item.metadata.cboCode && `CBO ${item.metadata.cboCode}`,
+    item.metadata.cnaeCode && `CNAE ${item.metadata.cnaeCode}`,
+    ...item.metadata.harmfulAgentIds.map((id) => labelFor(harmfulAgentLabels, id))
+  ].filter(Boolean).join(" · ");
+  return (
+    <article className="border-b border-border-muted bg-white px-6 py-6 first:rounded-t-2xl last:rounded-b-2xl last:border-b-0">
+      <div className="flex flex-wrap gap-2">
+        <span className="rounded-full bg-bordeaux px-3 py-1 text-xs font-semibold text-surface-cream">
+          {labelFor(documentTypeLabels, item.metadata.documentType)}
+        </span>
+        {locationDate ? <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-semibold text-bordeaux">{locationDate}</span> : null}
+        <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-semibold text-bordeaux">
+          {labelFor(thesisLabels, item.metadata.thesisType)}
+        </span>
+      </div>
+
+      <h3 className="mt-3 text-lg font-bold leading-snug text-ink-charcoal">{item.title}</h3>
+      <p className="mt-1 text-sm font-bold uppercase tracking-[0.1em] text-bordeaux">
+        {external ? "Coincidência nos metadados" : `Resultado ${rank} · relevância da busca`}
+      </p>
+
+      <div className="mt-4 rounded-xl bg-surface-warm/60 px-4 py-3">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-bordeaux">
+          {external ? "Por que esta referência apareceu" : "Por que este laudo apareceu"}
+        </p>
+        <p className="mt-1.5 text-sm leading-6 text-ink-charcoal/85">{item.explanation.summary}</p>
+        {item.explanation.matchedFields.length ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {item.explanation.matchedFields.map((field) => (
+              <span
+                key={field}
+                className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-charcoal/70"
+              >
+                {labelFor(fieldLabels, field)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs leading-5 text-ink-charcoal">
+          {details}
+          {showCreditCost && creditCost !== null && creditCost > 0 ? <span className="block font-semibold">{creditCost} {creditCost === 1 ? "crédito" : "créditos"} para abrir</span> : null}
+        </p>
+        <Link
+          className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-bordeaux px-5 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-surface-cream transition hover:bg-bordeaux-soft"
+          href={`/reports/${item.reportId}`}
+          prefetch={false}
+        >
+          {external ? "Ver referência" : "Abrir laudo"}
+        </Link>
+      </div>
+    </article>
+  );
+}
+
 export function SearchScreen() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<SearchFilters>(emptyFilters);
@@ -132,289 +185,269 @@ export function SearchScreen() {
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const storedUser = getStoredSessionUser();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [storedUser, setStoredUser] = useState<SessionUser | null>(null);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [submitted, setSubmitted] = useState({ query: "", filters: emptyFilters });
+  const pageSize = 10;
 
   useEffect(() => {
+    const initialQuery = (new URLSearchParams(window.location.search).get("q") ?? "").slice(0, 1000);
+    setQuery(initialQuery);
+    setStoredUser(getStoredSessionUser());
     const token = getStoredSessionToken();
-
     if (!token) {
-      setError("Sessao obrigatoria. Entre com um usuario seed para usar a busca.");
+      setNeedsLogin(true);
       setLoading(false);
       return;
     }
 
-    async function load() {
-      try {
-        const [filtersResponse, searchResponse] = await Promise.all([
-          getSearchFilters(token),
-          searchReports(token, {
-            query: "",
-            filters: emptyFilters,
-            page: 1,
-            pageSize: 10
-          })
-        ]);
-
-        setAvailableFilters(filtersResponse);
-        setResults(searchResponse);
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Falha ao carregar a busca.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    void load();
+    let active = true;
+    Promise.all([
+      getSearchFilters(token),
+      searchReports(token, { query: initialQuery, filters: emptyFilters, page: 1, pageSize })
+    ]).then(([options, response]) => {
+      if (!active) return;
+      setAvailableFilters(options);
+      setSubmitted({ query: initialQuery, filters: emptyFilters });
+      setResults(response);
+    }).catch(() => {
+      if (!active) return;
+      if (!getStoredSessionToken()) setNeedsLogin(true);
+      else setError("Não foi possível carregar a busca. Tente recarregar a página.");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
-  async function executeSearch(nextQuery = query, nextFilters = filters) {
+  async function handleSearch(nextQuery = query, nextFilters = filters, page = 1) {
     const token = getStoredSessionToken();
-
     if (!token) {
-      setError("Sessao expirada. Entre novamente.");
+      setNeedsLogin(true);
+      setResults(null);
       return;
     }
-
     setSearching(true);
     setError(null);
-
     try {
-      const response = await searchReports(token, {
-        query: nextQuery,
-        filters: nextFilters,
-        page: 1,
-        pageSize: 10
-      });
-
+      const response = await searchReports(token, { query: nextQuery, filters: nextFilters, page, pageSize });
+      setSubmitted({ query: nextQuery, filters: nextFilters });
       setResults(response);
-    } catch (searchError) {
-      setError(searchError instanceof Error ? searchError.message : "Falha ao executar a busca.");
+    } catch {
+      if (!getStoredSessionToken()) {
+        setNeedsLogin(true);
+        setResults(null);
+      } else {
+        setError(results ? "Não foi possível atualizar a busca. Os resultados anteriores continuam abaixo." : "Não foi possível executar a busca. Tente novamente.");
+      }
     } finally {
       setSearching(false);
     }
   }
 
+  const filterCount = activeFilterCount(filters);
+  const page = results?.pagination.page ?? 1;
+  const total = results?.pagination.total ?? 0;
+  const pageCount = Math.ceil(total / pageSize);
+  const signInHref = `/login?q=${encodeURIComponent(query)}` as const;
+
   return (
-    <AppShell
-      description="Busca textual combinada com filtros estruturados, explicacao resumida por resultado e visibilidade limitada aos laudos permitidos para cada perfil."
-      eyebrow="Pesquisa de laudos"
-      title="Busca do cliente"
-    >
-      <section className="grid gap-4 md:grid-cols-3">
-        <MetricCard
-          hint={
-            storedUser?.role === "client"
-              ? "Somente documentos publicados entram na busca."
-              : "Perfis internos visualizam toda a base seed."
-          }
-          label="Perfil"
-          value={storedUser?.role ?? "guest"}
-        />
-        <MetricCard label="Resultados" value={loading ? "..." : results?.pagination.total ?? 0} />
-        <MetricCard
-          hint="CNAE, CBO, ano, tese e agentes nocivos podem ser combinados."
-          label="Filtros ativos"
-          value={countActiveFilters(filters)}
-        />
-      </section>
+    <main className="min-h-screen bg-surface-cream text-ink-charcoal">
+      <div className="bg-bordeaux text-surface-cream">
+        <header className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-5">
+          <Link href="/" className="font-serif text-xl font-semibold uppercase tracking-tight">
+            SimilarIA
+          </Link>
+          {storedUser && !needsLogin ? (
+            <nav aria-label="Conta" className="flex flex-wrap items-center justify-end gap-3 text-sm">
+              {storedUser.role === "client" ? <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-bold text-bordeaux">{storedUser.credits} créditos</span> : <Link href="/admin/reports" className="underline underline-offset-4">Área editorial</Link>}
+              <Link href="/login" className="underline underline-offset-4">Trocar conta</Link>
+            </nav>
+          ) : <Link href={signInHref} className="text-sm font-semibold underline underline-offset-4">Entrar</Link>}
+        </header>
 
-      <section className="mt-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <aside className="space-y-5 rounded-[28px] border border-border-muted bg-surface-warm/70 p-5 lg:sticky lg:top-6 lg:self-start">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bordeaux-soft">Sessao</p>
-            <p className="font-semibold text-ink-charcoal">{storedUser?.email ?? "Nao autenticado"}</p>
-            <p className="text-sm text-ink-charcoal/70">
-              {storedUser?.role === "client"
-                ? "Resultados restritos a laudos publicados."
-                : "Perfil interno pode consultar toda a base seed."}
-            </p>
-          </div>
-
-          <MultiSelect
-            label="CNAE"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "cnaeCodes", value))}
-            options={(availableFilters?.cnaeCodes ?? []).map((value) => ({ value, label: value }))}
-            values={filters.cnaeCodes}
-          />
-          <MultiSelect
-            label="CBO"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "cboCodes", value))}
-            options={(availableFilters?.cboCodes ?? []).map((value) => ({ value, label: value }))}
-            values={filters.cboCodes}
-          />
-          <MultiSelect
-            label="Estado"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "stateCodes", value))}
-            options={(availableFilters?.stateCodes ?? []).map((value) => ({ value, label: value }))}
-            values={filters.stateCodes}
-          />
-          <MultiSelect
-            label="Ano"
-            onToggle={(value) => setFilters((current) => toggleYearFilter(current, Number(value)))}
-            options={(availableFilters?.years ?? []).map((value) => ({ value: String(value), label: String(value) }))}
-            values={filters.years.map(String)}
-          />
-          <MultiSelect
-            label="Tipo"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "documentTypes", value))}
-            options={(availableFilters?.documentTypes ?? []).map((value) => ({ value, label: value }))}
-            values={filters.documentTypes}
-          />
-          <MultiSelect
-            label="Tese"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "thesisTypes", value))}
-            options={(availableFilters?.thesisTypes ?? []).map((value) => ({ value, label: value }))}
-            values={filters.thesisTypes}
-          />
-          <MultiSelect
-            label="Agente nocivo"
-            onToggle={(value) => setFilters((current) => toggleStringFilter(current, "harmfulAgentIds", value))}
-            options={(availableFilters?.harmfulAgents ?? []).map((agent) => ({ value: agent.id, label: agent.label }))}
-            values={filters.harmfulAgentIds}
-          />
-
-          <button
-            className="w-full rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm font-semibold text-bordeaux hover:bg-bordeaux/5"
-            onClick={() => {
-              setFilters(emptyFilters);
-              setQuery("");
-              void executeSearch("", emptyFilters);
-            }}
-            type="button"
-          >
-            Limpar filtros
-          </button>
-        </aside>
-
-        <section className="space-y-5">
-          <div className="rounded-[28px] border border-border-muted bg-white p-6 shadow-panel">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-bordeaux-soft">Busca principal</p>
-            <h2 className="mt-3 max-w-3xl font-serif text-3xl leading-tight text-ink-charcoal">
-              Encontre laudos similares em minutos
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-7 text-ink-charcoal/70">
-              Descreva o caso, aplique filtros e revise sinais tecnicos antes de abrir o documento completo.
-            </p>
-            <div className="mt-4 flex flex-col gap-4 md:flex-row">
+        <section className="mx-auto max-w-6xl px-6 pb-10 pt-8">
+          <h1 className="mb-5 font-serif text-3xl font-bold uppercase leading-tight sm:text-4xl">Pesquisa de laudos</h1>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (!loading && !searching && !needsLogin) void handleSearch();
+          }}>
+            <label
+              className="text-xs font-semibold uppercase tracking-[0.24em] text-surface-warm"
+              htmlFor="busca"
+            >
+              O que você está procurando?
+            </label>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row">
               <input
-                aria-label="Pesquisar laudos por linguagem natural"
-                className="min-h-14 flex-1 rounded-2xl border border-border-muted bg-surface-cream px-4 text-sm outline-none transition focus:border-accent-gold"
+                id="busca"
+                className="w-full rounded-2xl bg-surface-cream px-5 py-4 text-base text-ink-charcoal placeholder:text-[#685961]"
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Descreva o caso do seu cliente"
+                maxLength={1000}
+                type="search"
+                placeholder="Ex.: ruído em metalúrgica"
                 value={query}
               />
+              {needsLogin ? <Link className="rounded-2xl bg-surface-warm px-8 py-4 text-center text-sm font-bold text-bordeaux" href={signInHref}>Entrar para buscar</Link> : <button
+                className="shrink-0 rounded-2xl bg-surface-warm px-8 py-4 text-sm font-bold uppercase tracking-[0.14em] text-bordeaux transition hover:bg-white disabled:opacity-60"
+                disabled={loading || searching}
+                type="submit"
+              >
+                {searching ? "Buscando…" : "Buscar"}
+              </button>}
+            </div>
+          </form>
+
+          {availableFilters && !needsLogin ? <div className="mt-5 flex items-center justify-between">
+            <button
+              className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.14em] text-surface-warm"
+              aria-expanded={filtersOpen}
+              aria-controls="filtros"
+              onClick={() => setFiltersOpen((open) => !open)}
+              type="button"
+            >
+              Filtros
+              {filterCount > 0 ? (
+                <span className="rounded-full bg-surface-warm px-2 py-0.5 text-xs text-bordeaux">
+                  {filterCount}
+                </span>
+              ) : null}
+              <span aria-hidden="true" className={`transition ${filtersOpen ? "rotate-45" : ""}`}>+</span>
+            </button>
+            {filterCount > 0 ? (
               <button
-                className="rounded-2xl bg-bordeaux px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-bordeaux/60"
-                disabled={searching || loading}
-                onClick={() => void executeSearch()}
+                className="text-xs font-semibold text-surface-cream/80 underline underline-offset-4"
+                disabled={searching}
+                onClick={() => {
+                  setFilters(emptyFilters);
+                  void handleSearch(query, emptyFilters);
+                }}
                 type="button"
               >
-                {searching ? "Pesquisando..." : "Pesquisar"}
+                Limpar filtros
               </button>
+            ) : null}
+          </div> : null}
+
+          {availableFilters && !needsLogin ? (
+            <div id="filtros" hidden={!filtersOpen} className="mt-5 space-y-5 border-t border-surface-cream pt-5">
+              <p className="text-sm">Selecione os filtros e clique em Buscar para aplicá-los.</p>
+              <FilterGroup label="Tese">
+                {availableFilters.thesisTypes.map((value) => (
+                  <FilterChip
+                    key={value}
+                    active={filters.thesisTypes.includes(value)}
+                    label={labelFor(thesisLabels, value)}
+                    onToggle={() => setFilters((f) => ({ ...f, thesisTypes: toggleValue(f.thesisTypes, value) }))}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="Agente nocivo">
+                {availableFilters.harmfulAgents.map((agent) => (
+                  <FilterChip
+                    key={agent.id}
+                    active={filters.harmfulAgentIds.includes(agent.id)}
+                    label={agent.label}
+                    onToggle={() => setFilters((f) => ({ ...f, harmfulAgentIds: toggleValue(f.harmfulAgentIds, agent.id) }))}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="Estado">
+                {availableFilters.stateCodes.map((value) => (
+                  <FilterChip
+                    key={value}
+                    active={filters.stateCodes.includes(value)}
+                    label={value}
+                    onToggle={() => setFilters((f) => ({ ...f, stateCodes: toggleValue(f.stateCodes, value) }))}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="Ano do documento">
+                {availableFilters.years.map((value) => (
+                  <FilterChip
+                    key={value}
+                    active={filters.years.includes(value)}
+                    label={String(value)}
+                    onToggle={() => setFilters((f) => ({ ...f, years: toggleNumberValue(f.years, value) }))}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="Tipo de documento">
+                {availableFilters.documentTypes.map((value) => (
+                  <FilterChip
+                    key={value}
+                    active={filters.documentTypes.includes(value)}
+                    label={labelFor(documentTypeLabels, value)}
+                    onToggle={() => setFilters((f) => ({ ...f, documentTypes: toggleValue(f.documentTypes, value) }))}
+                  />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="CBO">
+                {availableFilters.cboCodes.map((value) => (
+                  <FilterChip key={value} active={filters.cboCodes.includes(value)} label={value}
+                    onToggle={() => setFilters((f) => ({ ...f, cboCodes: toggleValue(f.cboCodes, value) }))} />
+                ))}
+              </FilterGroup>
+              <FilterGroup label="CNAE">
+                {availableFilters.cnaeCodes.map((value) => (
+                  <FilterChip
+                    key={value}
+                    active={filters.cnaeCodes.includes(value)}
+                    label={value}
+                    onToggle={() => setFilters((f) => ({ ...f, cnaeCodes: toggleValue(f.cnaeCodes, value) }))}
+                  />
+                ))}
+              </FilterGroup>
             </div>
-          </div>
-
-          <div aria-live="polite" className="rounded-[28px] border border-border-muted bg-surface-warm/60 p-4 text-sm text-ink-charcoal/75">
-            {loading
-              ? "Carregando filtros e laudos disponiveis..."
-              : `${results?.pagination.total ?? 0} resultado(s) encontrados.`}
-          </div>
-
-          {error ? (
-            <StatePanel
-              action={
-                <button
-                  className="rounded-full border border-danger-wine px-4 py-2 text-sm font-semibold text-danger-wine"
-                  onClick={() => void executeSearch()}
-                  type="button"
-                >
-                  Tentar novamente
-                </button>
-              }
-              description={error}
-              title="Nao foi possivel executar a busca"
-              tone="danger"
-            />
           ) : null}
+        </section>
+      </div>
 
-          {!loading && !error && !results?.items.length ? (
-            <StatePanel
-              action={
-                <button
-                  className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux"
-                  onClick={() => {
-                    setFilters(emptyFilters);
-                    setQuery("");
-                    void executeSearch("", emptyFilters);
-                  }}
-                  type="button"
-                >
-                  Limpar filtros
-                </button>
-              }
-              description="Ajuste o termo livre ou remova combinacoes de filtros muito restritivas."
-              title="Nenhum laudo encontrado"
-            />
-          ) : null}
+      <section className="mx-auto max-w-6xl px-6 py-8">
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-serif text-xl uppercase tracking-tight text-bordeaux">Resultados</h2>
+          <p role="status" className="text-sm text-ink-charcoal">
+            {loading || searching ? "Carregando…" : results ? `${total} ${total === 1 ? "resultado" : "resultados"}` : ""}
+          </p>
+        </div>
 
-          <div className="space-y-4">
-            {results?.items.map((item) => (
-              <article key={item.reportId} className="rounded-[28px] border border-border-muted bg-white p-6 shadow-panel">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="space-y-3">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bordeaux-soft">
-                        {item.metadata.stateCode} • {item.metadata.documentYear} • {item.metadata.documentType}
-                      </p>
-                      <h2 className="mt-2 font-serif text-2xl text-ink-charcoal">{item.title}</h2>
-                    </div>
-                    <p className="text-sm leading-7 text-ink-charcoal/80">{item.explanation.summary}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {item.explanation.matchedFields.map((field) => (
-                        <span
-                          key={field}
-                          className="rounded-full border border-border-muted bg-surface-cream px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-bordeaux"
-                        >
-                          {formatField(field)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="rounded-[24px] border border-border-muted bg-surface-warm px-4 py-3 text-right">
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bordeaux-soft">Similaridade</p>
-                    <p className="mt-2 font-serif text-3xl text-bordeaux">{Math.round(item.score * 100)}%</p>
-                  </div>
-                </div>
+        {error ? (
+          <div role="alert" className="mt-4 rounded-xl border border-danger-wine/40 bg-danger-wine/10 px-5 py-4 text-sm text-danger-wine">
+            {error}
+          </div>
+        ) : null}
 
-                <div className="mt-5 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-ink-charcoal/70">
-                  <span className="rounded-full bg-surface-cream px-3 py-2">Tese: {item.metadata.thesisType}</span>
-                  <span className="rounded-full bg-surface-cream px-3 py-2">CBO: {item.metadata.cboCode}</span>
-                  <span className="rounded-full bg-surface-cream px-3 py-2">CNAE: {item.metadata.cnaeCode}</span>
-                  <span className="rounded-full bg-accent-gold/20 px-3 py-2 text-bordeaux">Leitura: {item.creditCost ?? 1} crédito(s)</span>
-                  {item.metadata.harmfulAgentIds.map((agentId) => {
-                    const label =
-                      availableFilters?.harmfulAgents.find((agent) => agent.id === agentId)?.label ?? agentId;
+        {needsLogin ? <div className="mt-4 rounded-xl bg-white px-5 py-5 text-sm">Entre na sua conta para pesquisar. O termo que você digitou será mantido.</div> : null}
 
-                    return (
-                      <span key={agentId} className="rounded-full bg-bordeaux/10 px-3 py-2 text-bordeaux">
-                        {label}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div className="mt-5">
-                  <Link
-                    className="inline-flex rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux transition hover:bg-bordeaux/5"
-                    href={`/reports/${item.reportId}`}
-                  >
-                    Abrir laudo
-                  </Link>
-                </div>
-              </article>
+        {loading ? (
+          <div className="mt-4 space-y-3">
+            {[0, 1].map((item) => (
+              <div key={item} className="h-44 animate-pulse rounded-2xl bg-white/80" />
             ))}
           </div>
-        </section>
+        ) : null}
+
+        {!loading && results && results.items.length === 0 ? (
+          <div className="mt-4 rounded-2xl bg-white px-6 py-10 text-center">
+            <p className="font-serif text-lg uppercase tracking-tight text-bordeaux">
+              Nenhum laudo encontrado
+            </p>
+            <p className="mt-2 text-sm text-ink-charcoal/70">
+              Tente termos mais amplos ou remova alguns filtros.
+            </p>
+          </div>
+        ) : null}
+
+        <div className="mt-4 overflow-hidden rounded-2xl">
+          {results?.items.map((item, index) => <ResultCard key={item.reportId} item={item} rank={(page - 1) * pageSize + index + 1} showCreditCost={storedUser?.role === "client"} />)}
+        </div>
+        {pageCount > 1 ? <nav className="mt-5 flex flex-wrap items-center justify-between gap-3" aria-label="Páginas dos resultados">
+          <button type="button" className="p-2 font-semibold text-bordeaux underline disabled:opacity-50" disabled={searching || page <= 1} onClick={() => void handleSearch(submitted.query, submitted.filters, page - 1)}>Anterior</button>
+          <span className="text-sm">Página {page} de {pageCount}</span>
+          <button type="button" className="p-2 font-semibold text-bordeaux underline disabled:opacity-50" disabled={searching || page >= pageCount} onClick={() => void handleSearch(submitted.query, submitted.filters, page + 1)}>Próxima</button>
+        </nav> : null}
       </section>
-    </AppShell>
+    </main>
   );
 }

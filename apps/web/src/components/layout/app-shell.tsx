@@ -7,18 +7,21 @@ import { useEffect, useState } from "react";
 import { clearStoredSession, getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
 import { getMe, logout } from "../../lib/api-client";
 
+const roleLabels = { admin: "Administração", reviewer: "Revisão", client: "Cliente" };
+
 type AppShellProps = {
+  creditsRemaining?: number;
   title: string;
   eyebrow: string;
   description: string;
   children: React.ReactNode;
 };
 
-export function AppShell({ title, eyebrow, description, children }: AppShellProps) {
+export function AppShell({ title, eyebrow, description, creditsRemaining, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [userName, setUserName] = useState("Sessao offline");
-  const [userRole, setUserRole] = useState<string>("guest");
+  const [userName, setUserName] = useState("Sessão não iniciada");
+  const [userRole, setUserRole] = useState<keyof typeof roleLabels | "guest">("guest");
   const [credits, setCredits] = useState<number | null>(null);
 
   useEffect(() => {
@@ -43,7 +46,7 @@ export function AppShell({ title, eyebrow, description, children }: AppShellProp
       })
       .catch(() => {
         clearStoredSession();
-        setUserName("Sessao offline");
+        setUserName("Sessão não iniciada");
         setUserRole("guest");
         setCredits(null);
       });
@@ -63,58 +66,58 @@ export function AppShell({ title, eyebrow, description, children }: AppShellProp
   }
 
   return (
-    <main className="min-h-screen bg-surface-cream px-4 py-6 text-ink-charcoal sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-surface-cream text-ink-charcoal">
       <a className="skip-link" href="#conteudo-principal">
-        Ir para o conteudo principal
+        Ir para o conteúdo principal
       </a>
-      <div className="relative mx-auto max-w-7xl">
-        <div className="overflow-hidden rounded-[32px] border border-border-muted bg-white/85 shadow-panel backdrop-blur">
-          <header className="border-b border-border-muted/80 bg-white/70 px-6 py-5">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-              <div className="space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-bordeaux-soft">{eyebrow}</p>
-                <div className="space-y-2">
-                  <h1 className="font-serif text-4xl leading-tight text-bordeaux">{title}</h1>
-                  <p className="max-w-3xl text-sm leading-7 text-ink-charcoal/75">{description}</p>
-                </div>
-              </div>
-              <div className="flex flex-col gap-3 rounded-[24px] border border-border-muted bg-surface-warm/65 px-4 py-3 text-sm">
-                <div>
-                  <p className="font-semibold text-ink-charcoal">{userName}</p>
-                  <p className="uppercase tracking-[0.16em] text-bordeaux-soft">{userRole}</p>
-                  {userRole === "client" ? <p className="mt-1 text-xs font-semibold text-bordeaux">{credits ?? 0} créditos</p> : null}
-                </div>
-                <nav aria-label="Navegacao principal" className="flex flex-wrap gap-2">
-                  <Link className="rounded-full border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5" href="/search">
-                    Busca
-                  </Link>
-                  <Link className="rounded-full border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5" href="/admin/reports">
+      <header className="bg-bordeaux text-surface-cream">
+        <div className="mx-auto max-w-4xl px-6 pb-10 pt-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <Link href="/" className="font-serif text-xl font-semibold uppercase tracking-tight">
+              SimilarIA
+            </Link>
+            <nav aria-label="Navegação principal" className="flex flex-wrap items-center gap-2 text-sm">
+              <Link className="rounded-full border border-surface-cream px-4 py-1.5 font-semibold text-surface-cream hover:border-surface-warm hover:text-white" href="/search">
+                Busca
+              </Link>
+              {(userRole === "admin" || userRole === "reviewer") ? (
+                <>
+                  <Link className="rounded-full border border-surface-cream px-4 py-1.5 font-semibold text-surface-cream hover:border-surface-warm hover:text-white" href="/admin/reports">
                     Fila
                   </Link>
-                  {userRole !== "guest" ? (
-                    <Link className="rounded-full border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5" href={"/admin/raw-reports" as Route}>
+                  <Link className="rounded-full border border-surface-cream px-4 py-1.5 font-semibold text-surface-cream hover:border-surface-warm hover:text-white" href={"/admin/raw-reports" as Route}>
                       Laudos importados
-                    </Link>
-                  ) : null}
-                  <Link className="rounded-full border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5" href="/admin/reports/new">
+                  </Link>
+                  <Link className="rounded-full border border-surface-cream px-4 py-1.5 font-semibold text-surface-cream hover:border-surface-warm hover:text-white" href="/admin/reports/new">
                     Novo laudo
                   </Link>
-                  <button
-                    className="rounded-full bg-bordeaux px-4 py-2 font-semibold text-white hover:bg-bordeaux-soft"
-                    onClick={handleLogout}
-                    type="button"
-                  >
-                    Encerrar sessao
-                  </button>
-                </nav>
-              </div>
-            </div>
-          </header>
-          <div className="px-4 py-5 sm:px-6">
-            <div aria-hidden="true" className="mb-5 h-px bg-gradient-to-r from-transparent via-border-muted to-transparent" />
-            <div id="conteudo-principal">{children}</div>
+                </>
+              ) : null}
+              {userRole === "guest" ? <Link className="font-semibold underline underline-offset-4" href="/login">Entrar</Link> : <button
+                className="rounded-full bg-surface-warm px-4 py-1.5 font-bold text-bordeaux hover:bg-white"
+                onClick={handleLogout}
+                type="button"
+              >
+                Sair
+              </button>}
+            </nav>
+          </div>
+          <p className="mt-8 text-xs font-semibold uppercase tracking-[0.24em] text-surface-warm">{eyebrow}</p>
+          <h1 className="mt-3 font-serif text-3xl uppercase break-words leading-[1.05] tracking-tight">{title}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-surface-cream">{description}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-semibold text-surface-cream">{userName}</span>
+            {userRole !== "guest" ? <span className="uppercase tracking-[0.16em] text-surface-warm">{roleLabels[userRole]}</span> : null}
+            {userRole === "client" ? (
+              <span className="rounded-full bg-surface-warm px-2.5 py-0.5 font-bold text-bordeaux">
+                {creditsRemaining ?? credits ?? 0} créditos
+              </span>
+            ) : null}
           </div>
         </div>
+      </header>
+      <div className="mx-auto max-w-4xl px-6 py-8">
+        <div id="conteudo-principal">{children}</div>
       </div>
     </main>
   );

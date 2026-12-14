@@ -278,8 +278,10 @@ export async function searchReports(
   });
 }
 
+export type ReportDetailResponse = ReportDetail & { sourceUrl?: string | null };
+
 export async function getReportDetail(id: string, token: string | null) {
-  return request<ReportDetail>(`/api/v1/reports/${id}`, {
+  return request<ReportDetailResponse>(`/api/v1/reports/${id}`, {
     token
   });
 }

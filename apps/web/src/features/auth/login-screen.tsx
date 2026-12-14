@@ -28,7 +28,11 @@ export function LoginScreen() {
     try {
       const result = await login(email, password);
       storeSession(result.session.token, result.user);
-      router.push(result.user.role === "client" ? "/search" : "/admin/reports");
+      const params = new URLSearchParams(window.location.search);
+      const query = params.has("q") ? (params.get("q") ?? "").slice(0, 1000) : null;
+      router.push(query !== null
+        ? `/search?q=${encodeURIComponent(query)}`
+        : result.user.role === "client" ? "/search" : "/admin/reports");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Falha ao autenticar.");
     } finally {
