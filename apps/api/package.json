@@ -13,9 +13,12 @@
     "test:e2e": "tsx --test src/report-flow.e2e.test.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "ingest:laudos": "tsx src/cli/ingest-laudos.ts",
-    "ingest:status": "tsx src/cli/ingestion-status.ts"
+    "ingest:status": "tsx src/cli/ingestion-status.ts",
+    "upload:laudos-storage": "tsx src/cli/upload-laudos-storage.ts"
+    ,"approve:importados": "tsx src/cli/approve-imported-laudos.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
     "@similiaria/domain": "0.1.0",
     "@types/nodemailer": "^8.0.1",
     "@visulima/disposable-email-domains": "^1.0.0",

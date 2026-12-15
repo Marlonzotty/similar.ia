@@ -1,7 +1,7 @@
-import { createReadStream } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { getActorFromRequest } from "../auth/plugin";
+import { getPdfStream } from "../files/object-storage";
 import { approveRawLaud, getIngestionStatus, getRawLaudDetail, getRawLaudFile, listRawLauds } from "./repository";
 
 export async function registerIngestionRoutes(app: FastifyInstance) {
@@ -53,7 +53,7 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
       return reply
         .header("content-type", "application/pdf")
         .header("content-disposition", `inline; filename="${safeFilename}"`)
-        .send(createReadStream(file.path));
+        .send(await getPdfStream(file.path));
     }
   );
 
