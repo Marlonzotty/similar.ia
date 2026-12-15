@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "npm run db:migrate && tsx src/server.ts",
+    "start": "tsx src/server.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts",
