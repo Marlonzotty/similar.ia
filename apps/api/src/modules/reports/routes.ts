@@ -18,6 +18,8 @@ import { consumeCreditsForLaud } from "../credits/repository";
 import { getActorFromRequest } from "../auth/plugin";
 import { generateLegalTopicsSchema } from "../agent/schemas";
 import { generateLegalTopicsService, validateLegalTopicsRateLimit } from "../agent/service";
+import { getRawLaudFile } from "../ingestion/repository";
+import { getPdfStream } from "../files/object-storage";
 
 export async function registerReportRoutes(app: FastifyInstance) {
   app.get(
@@ -136,6 +138,14 @@ export async function registerReportRoutes(app: FastifyInstance) {
       }
 
       logReportDownloadRequested(report, actor);
+
+      const importedFile = await getRawLaudFile(report.id, actor.role);
+      if (importedFile) {
+        return reply
+          .header("content-type", "application/pdf")
+          .header("content-disposition", `attachment; filename="${importedFile.filename.replace(/[\r\n"]/gu, "_")}"`)
+          .send(await getPdfStream(importedFile.path));
+      }
 
       return reply
         .header("content-type", "application/pdf")

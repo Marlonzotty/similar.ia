@@ -227,6 +227,11 @@ export function canTransitionReport(
     if (report.file.malwareScanStatus !== "clean") {
       return { ok: false, reason: "File scan must be clean before publishing." };
     }
+
+    const creditCost = report.creditCost ?? 0;
+    if (!Number.isInteger(creditCost) || creditCost < 1 || creditCost > 100) {
+      return { ok: false, reason: "A valid credit cost is required before publishing." };
+    }
   }
 
   if (transition === "archive") {

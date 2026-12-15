@@ -1,4 +1,5 @@
 import type { Report } from "@similiaria/domain";
+import { queryDatabase } from "../../db/client";
 
 const now = () => new Date().toISOString();
 
@@ -90,6 +91,65 @@ function buildSeedReports() {
 }
 
 const reports = new Map<string, Report>(buildSeedReports());
+
+export async function hydrateImportedReports() {
+  const result = await queryDatabase<{
+    id: string;
+    original_filename: string;
+    size_bytes: number;
+    extracted_text: string | null;
+    approval_status: string;
+    created_at: string;
+    updated_at: string;
+  }>(`SELECT id, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
+      FROM raw_laud_documents WHERE approval_status = 'approved' AND extraction_status = 'done'`);
+
+  for (const row of result.rows) {
+    const filename = row.original_filename.replace(/\.pdf$/iu, "");
+    const title = filename.replace(/[_-]+/gu, " ").trim() || `Laudo ${row.id.slice(0, 8)}`;
+    const excerpt = row.extracted_text?.replace(/\s+/gu, " ").trim() ?? "Laudo importado da base documental.";
+    const nowValue = row.updated_at ?? row.created_at;
+    reports.set(row.id, {
+      id: row.id,
+      title,
+      jobTitle: "Não informado",
+      cboCode: "Não informado",
+      cnaeCode: "Não informado",
+      stateCode: "Não informado",
+      regionCode: "Não informado",
+      workActivity: excerpt.slice(0, 1000),
+      documentYear: new Date(row.created_at).getUTCFullYear(),
+      documentType: "laudo",
+      thesisType: "Não informado",
+      sourceName: "Acervo importado",
+      technicalSummary: excerpt.slice(0, 2000),
+      conclusionText: excerpt.slice(-2000),
+      harmfulAgentIds: [],
+      status: "published",
+      isSensitive: false,
+      hasPersonalData: false,
+      anonymizationStatus: "sanitized",
+      createdBy: "importer",
+      reviewedBy: "admin",
+      publishedAt: nowValue,
+      archivedAt: null,
+      reviewNote: "Importado e aprovado pelo administrador.",
+      qualityScore: null,
+      qualityNotes: null,
+      creditCost: 1,
+      file: {
+        uploaded: true,
+        malwareScanStatus: "clean",
+        id: row.id,
+        originalFilename: row.original_filename,
+        mimeType: "application/pdf",
+        sizeBytes: row.size_bytes
+      },
+      createdAt: row.created_at,
+      updatedAt: nowValue
+    });
+  }
+}
 
 export function listReports() {
   return Array.from(reports.values());
