@@ -14,7 +14,7 @@ import {
   updateReportService,
   getReportCreditCost
 } from "./service";
-import { consumeCreditsForLaud } from "../credits/repository";
+import { consumeCreditsForLaud, hasPurchasedLaudAccess } from "../credits/repository";
 import { getActorFromRequest } from "../auth/plugin";
 import { generateLegalTopicsSchema } from "../agent/schemas";
 import { generateLegalTopicsService, validateLegalTopicsRateLimit } from "../agent/service";
@@ -137,6 +137,10 @@ export async function registerReportRoutes(app: FastifyInstance) {
         return reply.code(410).send({ message: "Report file is not available for download" });
       }
 
+      if (actor.role === "client" && !await hasPurchasedLaudAccess(actor.id, report.id)) {
+        return reply.code(403).send({ message: "Abra o laudo com créditos antes de baixar o PDF." });
+      }
+      reply.header("cache-control", "private, no-store");
       logReportDownloadRequested(report, actor);
 
       const importedFile = await getRawLaudFile(report.id, actor.role);
