@@ -100,12 +100,15 @@ export async function hydrateImportedReports() {
     extracted_text: string | null;
     approval_status: string;
     commercial_report_id: string;
+    commercial_status: string;
+    commercial_credit_cost: number | null;
     created_at: string;
     updated_at: string;
-  }>(`SELECT id, commercial_report_id, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
+  }>(`SELECT id, commercial_report_id, commercial_status, commercial_credit_cost, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
       FROM raw_laud_documents
       WHERE approval_status = 'approved'
         AND commercial_report_id IS NOT NULL
+        AND commercial_status = 'published'
         AND extraction_status = 'done'`);
 
   for (const row of result.rows) {
@@ -129,17 +132,18 @@ export async function hydrateImportedReports() {
       technicalSummary: excerpt.slice(0, 2000),
       conclusionText: excerpt.slice(-2000),
       harmfulAgentIds: [],
-      status: "draft",
+      status: "published",
       isSensitive: false,
       hasPersonalData: false,
       anonymizationStatus: "sanitized",
       createdBy: "importer",
-      reviewedBy: null,
-      publishedAt: null,
+      reviewedBy: "legacy-migration",
+      publishedAt: nowValue,
       archivedAt: null,
       reviewNote: "PDF importado e vinculado; cadastro editorial e publicação ainda pendentes.",
       qualityScore: null,
       qualityNotes: null,
+      creditCost: row.commercial_credit_cost ?? 1,
       file: {
         uploaded: true,
         malwareScanStatus: "clean",
