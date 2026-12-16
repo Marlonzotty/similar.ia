@@ -19,6 +19,10 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(1).default("change-me"),
   DATABASE_URL: z.string().min(1).default("postgres://user:password@localhost:5432/similiaria"),
+  DATABASE_SSL: z
+    .union([z.literal("true"), z.literal("false")])
+    .default("false")
+    .transform((value) => value === "true"),
   LAUD_STORAGE_DIR: z.string().min(1).default("./data/laudos"),
   LAUD_OCR_IMAGE: z.string().min(1).default("jbarlow83/ocrmypdf-alpine@sha256:e28221f8e3e42fb4f560d146d347ad414b55d8ad1b46eaed112b7322b7a417f7"),
   AI_PROVIDER_API_KEY: z.string().min(1).optional(),

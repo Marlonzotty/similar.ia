@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS ingestion_run_documents (
 ALTER TABLE raw_laud_documents ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'pending';
 ALTER TABLE raw_laud_documents ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 ALTER TABLE raw_laud_documents ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE raw_laud_documents ADD COLUMN IF NOT EXISTS commercial_report_id TEXT;
 
 DO $$
 BEGIN
@@ -123,6 +124,9 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_raw_laud_documents_approval_status ON raw_laud_documents(approval_status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_raw_laud_documents_commercial_report
+  ON raw_laud_documents(commercial_report_id)
+  WHERE commercial_report_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS app_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -7,6 +7,7 @@ import {
   approveRawReport,
   downloadRawReportPdf,
   getIngestionStatus,
+  linkRawReportToCommercialReport,
   listRawReports,
   type IngestionStatusResponse,
   type RawReportItem
@@ -69,7 +70,7 @@ export function RawReportsScreen() {
       return;
     }
 
-    if (!window.confirm("Aprovar este laudo e disponibilizá-lo para todos os usuários?")) {
+    if (!window.confirm("Aprovar a ingestão deste PDF para revisão editorial? Isso não publica o laudo para clientes.")) {
       return;
     }
 
@@ -80,6 +81,22 @@ export function RawReportsScreen() {
       setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, approvalStatus: "approved", approvedAt: new Date().toISOString() } : entry));
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "Não foi possível aprovar o laudo.");
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function linkCommercialReport(item: RawReportItem) {
+    if (!isAdmin || item.approvalStatus !== "approved" || item.commercialReportId) return;
+    const reportId = window.prompt("Informe o ID do registro comercial criado no admin:");
+    if (!reportId?.trim()) return;
+    setActionId(item.id);
+    setError(null);
+    try {
+      await linkRawReportToCommercialReport(item.id, reportId.trim(), getStoredSessionToken());
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, commercialReportId: reportId.trim() } : entry));
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Nao foi possivel vincular o registro comercial.");
     } finally {
       setActionId(null);
     }
@@ -144,8 +161,9 @@ export function RawReportsScreen() {
                     {item.pageCount} páginas · {item.ocrApplied ? "OCR aplicado" : "texto original"} · qualidade {item.qualityStatus}
                   </p>
                   <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
-                    {item.approvalStatus === "approved" ? "Aprovado · visível para todos" : "Aguardando aprovação do Admin"}
+                    {item.approvalStatus === "approved" ? (item.commercialReportId ? "Ingestão aprovada · registro vinculado" : "Ingestão aprovada · aguardando registro comercial") : "Aguardando aprovação do Admin"}
                   </span>
+                  <p className="mt-3 text-xs text-ink-charcoal/65">{item.commercialReportId ? `Registro comercial: ${item.commercialReportId}` : "Sem registro comercial vinculado"}</p>
                   <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink-charcoal/75">{item.snippet}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
@@ -163,7 +181,12 @@ export function RawReportsScreen() {
                       onClick={() => void approve(item)}
                       type="button"
                     >
-                      {actionId === item.id ? "Aprovando..." : "Aprovar e disponibilizar"}
+                      {actionId === item.id ? "Aprovando..." : "Aprovar ingestão"}
+                    </button>
+                  ) : null}
+                  {isAdmin && item.approvalStatus === "approved" && !item.commercialReportId ? (
+                    <button className="rounded-full bg-bordeaux px-4 py-2 text-sm font-semibold text-white" disabled={actionId === item.id} onClick={() => void linkCommercialReport(item)} type="button">
+                      Vincular registro comercial
                     </button>
                   ) : null}
                 </div>

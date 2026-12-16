@@ -303,6 +303,24 @@ export async function approveRawLaud(documentId: string, approvedBy: string) {
   return result.rows[0] ?? null;
 }
 
+export async function linkRawLaudToCommercialReport(documentId: string, reportId: string) {
+  const result = await queryDatabase<{
+    id: string;
+    commercialReportId: string;
+    approvalStatus: string;
+  }>(
+    `UPDATE raw_laud_documents
+        SET commercial_report_id = $2, updated_at = NOW()
+      WHERE id = $1
+        AND approval_status = 'approved'
+        AND (commercial_report_id IS NULL OR commercial_report_id = $2)
+      RETURNING id, commercial_report_id AS "commercialReportId", approval_status AS "approvalStatus"`,
+    [documentId, reportId]
+  );
+
+  return result.rows[0] ?? null;
+}
+
 export async function listRawLauds(input: { query: string; page: number; pageSize: number; role: "admin" | "reviewer" | "client" }) {
   const offset = (input.page - 1) * input.pageSize;
   const query = input.query.trim();
@@ -329,6 +347,7 @@ export async function listRawLauds(input: { query: string; page: number; pageSiz
       ocrApplied: boolean;
       qualityStatus: string;
       approvalStatus: string;
+      commercialReportId: string | null;
       approvedAt: string | null;
       characterCount: string;
       analysisStatus: string;
@@ -343,6 +362,7 @@ export async function listRawLauds(input: { query: string; page: number; pageSiz
         ocr_applied AS "ocrApplied",
         quality_status AS "qualityStatus",
         approval_status AS "approvalStatus",
+        commercial_report_id AS "commercialReportId",
         approved_at::TEXT AS "approvedAt",
         text_character_count::TEXT AS "characterCount",
         analysis_status AS "analysisStatus",
@@ -395,6 +415,7 @@ export async function getRawLaudDetail(id: string) {
       approval_status,
       approved_at,
       approved_by,
+      commercial_report_id,
       created_at,
       updated_at
      FROM raw_laud_documents WHERE id = $1`,
