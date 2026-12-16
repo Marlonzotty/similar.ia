@@ -310,7 +310,7 @@ export async function linkRawLaudToCommercialReport(documentId: string, reportId
     approvalStatus: string;
   }>(
     `UPDATE raw_laud_documents
-        SET commercial_report_id = $2, updated_at = NOW()
+        SET commercial_report_id = $2, commercial_status = 'draft', updated_at = NOW()
       WHERE id = $1
         AND approval_status = 'approved'
         AND (commercial_report_id IS NULL OR commercial_report_id = $2)
