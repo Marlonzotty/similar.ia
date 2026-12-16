@@ -402,3 +402,34 @@ export async function downloadRawReportPdf(id: string, token: string | null) {
 
   return response.blob();
 }
+// CRM do escritorio
+
+export const crmSections = [
+  "leads",
+  "clients",
+  "processes",
+  "documents",
+  "message-templates",
+  "social-posts",
+  "prompts",
+  "playbook"
+] as const;
+export type CrmSection = (typeof crmSections)[number];
+
+export type CrmItem = Record<string, unknown> & {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listCrmItems(section: CrmSection, token: string | null) {
+  return request<{ items: CrmItem[] }>(`/api/v1/crm/${section}`, { token });
+}
+
+export async function createCrmItem(section: CrmSection, body: Record<string, unknown>, token: string | null) {
+  return request<CrmItem>(`/api/v1/crm/${section}`, { method: "POST", body, token });
+}
+
+export async function updateCrmItem(section: CrmSection, id: string, body: Record<string, unknown>, token: string | null) {
+  return request<CrmItem>(`/api/v1/crm/${section}/${id}`, { method: "PATCH", body, token });
+}
