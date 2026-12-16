@@ -1,0 +1,445 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppShell } from "../../components/layout/app-shell";
+import { StatePanel } from "../../components/ui/states";
+import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import {
+  createCrmItem,
+  listCrmItems,
+  type CrmItem,
+  type CrmSection
+} from "../../lib/api-client";
+
+type FieldType = "text" | "textarea" | "date" | "number" | "select";
+
+type FieldConfig = {
+  name: string;
+  label: string;
+  type: FieldType;
+  options?: { value: string; label: string }[];
+  placeholder?: string;
+};
+
+type SectionConfig = {
+  section: CrmSection;
+  label: string;
+  description: string;
+  tableFields: string[];
+  fields: FieldConfig[];
+};
+
+const followUpLabels: Record<string, string> = {
+  follow_up_1: "Follow up 1",
+  follow_up_2: "Follow up 2",
+  follow_up_3: "Follow up 3",
+  concluido: "Concluído"
+};
+
+const clientStatusLabels: Record<string, string> = {
+  aguardando_documentacao: "Aguardando documentação",
+  cobrar_documentacao: "Cobrar documentação",
+  documentacao_completa: "Documentação completa",
+  ativo: "Ativo",
+  encerrado: "Encerrado"
+};
+
+const processStatusLabels: Record<string, string> = {
+  em_andamento: "Em andamento",
+  concluido: "Concluído",
+  fase_recursal: "Fase recursal"
+};
+
+const messageCategoryLabels: Record<string, string> = {
+  follow_up: "Follow-up",
+  primeiro_contato: "Primeiro contato",
+  pos_reuniao: "Pós-reunião",
+  whatsapp_objecao: "WhatsApp (objeções)",
+  captacao: "Captação",
+  remarketing: "Remarketing"
+};
+
+const socialNetworkLabels: Record<string, string> = {
+  instagram_tiktok: "Instagram / TikTok",
+  facebook: "Facebook"
+};
+
+const socialFormatLabels: Record<string, string> = {
+  post: "Post",
+  reels: "Reels",
+  reels_lofi: "Reels lo-fi",
+  story: "Stories"
+};
+
+const socialStatusLabels: Record<string, string> = {
+  nao_iniciada: "Não iniciada",
+  a_postar: "A postar",
+  publicado: "Publicado"
+};
+
+const playbookStageLabels: Record<string, string> = {
+  primeiro_contato: "Primeiro contato",
+  primeira_reuniao: "Primeira reunião",
+  primeira_reuniao_prospeccao: "Primeira reunião de prospecção",
+  pos_contratacao: "Pós contratação / início do processo",
+  acompanhamento_processo: "Acompanhamento do processo",
+  audiencia_instrucao: "Audiência e fase de instrução",
+  sentenca_encerramento: "Sentença / Encerramento",
+  pos_venda: "Pós venda",
+  mensagens_captacao: "Mensagens de captação",
+  remarketing: "Remarketing"
+};
+
+function optionsFrom(labels: Record<string, string>) {
+  return Object.entries(labels).map(([value, label]) => ({ value, label }));
+}
+
+const sectionConfigs: SectionConfig[] = [
+  {
+    section: "leads",
+    label: "CRM",
+    description:
+      "Pipeline de leads: cadastre o primeiro contato e acompanhe os follow-ups para nenhum lead esfriar.",
+    tableFields: ["name", "phone", "practiceArea", "source", "followUpStage", "lastContactAt"],
+    fields: [
+      { name: "name", label: "Nome", type: "text" },
+      { name: "phone", label: "Telefone", type: "text", placeholder: "(00) 00000-0000" },
+      { name: "practiceArea", label: "Área", type: "text", placeholder: "Ex.: Reparadora" },
+      { name: "source", label: "Origem", type: "text", placeholder: "Ex.: Indicação" },
+      { name: "firstContactAt", label: "1º contato", type: "date" },
+      { name: "lastContactAt", label: "Último contato", type: "date" },
+      { name: "followUpStage", label: "Follow up", type: "select", options: optionsFrom(followUpLabels) },
+      { name: "quotedValue", label: "Valor passado (R$)", type: "number" },
+      { name: "notes", label: "OBS", type: "textarea" }
+    ]
+  },
+  {
+    section: "clients",
+    label: "Clientes",
+    description: "Clientes do escritório com status, área, valor e forma de pagamento.",
+    tableFields: ["name", "status", "practiceArea", "value", "paymentMethod", "phone"],
+    fields: [
+      { name: "name", label: "Nome", type: "text" },
+      { name: "status", label: "Status", type: "select", options: optionsFrom(clientStatusLabels) },
+      { name: "practiceArea", label: "Área", type: "text" },
+      { name: "value", label: "Valor (R$)", type: "number" },
+      { name: "paymentMethod", label: "Forma de pagamento", type: "text", placeholder: "Ex.: PIX, Crédito 2x" },
+      { name: "phone", label: "Telefone", type: "text" },
+      { name: "notes", label: "OBS", type: "textarea" }
+    ]
+  },
+  {
+    section: "processes",
+    label: "Processos",
+    description:
+      "Processos em andamento: tribunal, número, fase processual e prazo de manifestação sempre à mão.",
+    tableFields: ["clientName", "court", "caseNumber", "phase", "responseDeadline", "status"],
+    fields: [
+      { name: "clientName", label: "Nome do cliente", type: "text" },
+      { name: "court", label: "Tribunal", type: "text", placeholder: "Ex.: TJMG" },
+      { name: "caseNumber", label: "Número do processo", type: "text" },
+      { name: "filedAt", label: "Data do ajuizamento", type: "date" },
+      { name: "phase", label: "Fase processual", type: "text", placeholder: "Ex.: Inicial" },
+      { name: "responseDeadline", label: "Prazo para manifestação", type: "date" },
+      { name: "status", label: "Status", type: "select", options: optionsFrom(processStatusLabels) }
+    ]
+  },
+  {
+    section: "documents",
+    label: "Documentos",
+    description: "Documentos guardados de cada cliente, com observações para achar rápido quando precisar.",
+    tableFields: ["clientName", "title", "fileUrl"],
+    fields: [
+      { name: "clientName", label: "Nome do cliente", type: "text" },
+      { name: "title", label: "Documento", type: "text", placeholder: "Ex.: Procuração assinada" },
+      { name: "fileUrl", label: "Link do arquivo", type: "text", placeholder: "https://..." },
+      { name: "notes", label: "Observação", type: "textarea" }
+    ]
+  },
+  {
+    section: "message-templates",
+    label: "Mensagens",
+    description:
+      "Modelos de mensagens: follow-ups, primeiro contato, pós-reunião e respostas para objeções no WhatsApp.",
+    tableFields: ["category", "title", "content"],
+    fields: [
+      { name: "category", label: "Categoria", type: "select", options: optionsFrom(messageCategoryLabels) },
+      { name: "title", label: "Título", type: "text" },
+      { name: "content", label: "Mensagem", type: "textarea" }
+    ]
+  },
+  {
+    section: "social-posts",
+    label: "Redes sociais",
+    description:
+      "Planejamento de Instagram, TikTok e Facebook: pauta, data da postagem, status e legenda de cada conteúdo.",
+    tableFields: ["title", "network", "format", "scheduledFor", "status"],
+    fields: [
+      { name: "network", label: "Rede", type: "select", options: optionsFrom(socialNetworkLabels) },
+      { name: "format", label: "Formato", type: "select", options: optionsFrom(socialFormatLabels) },
+      { name: "title", label: "Título", type: "text" },
+      { name: "centralTheme", label: "Tema central", type: "text" },
+      { name: "scheduledFor", label: "Data da postagem", type: "date" },
+      { name: "status", label: "Status", type: "select", options: optionsFrom(socialStatusLabels) },
+      { name: "caption", label: "Legenda", type: "textarea" },
+      { name: "inspirationUrl", label: "Link de inspiração", type: "text", placeholder: "https://..." },
+      { name: "notes", label: "Observações", type: "textarea" }
+    ]
+  },
+  {
+    section: "prompts",
+    label: "Prompts de IA",
+    description: "Prompts prontos para usar em IA: legendas, posts e ideias para as redes sociais do escritório.",
+    tableFields: ["title", "purpose", "content"],
+    fields: [
+      { name: "title", label: "Título", type: "text" },
+      { name: "purpose", label: "Para que serve", type: "text", placeholder: "Ex.: Escrever legenda de post" },
+      { name: "content", label: "Prompt", type: "textarea" }
+    ]
+  },
+  {
+    section: "playbook",
+    label: "Escritório inteligente",
+    description:
+      "Orientações do que acontece dentro do escritório com o cliente, do primeiro contato ao pós venda.",
+    tableFields: ["stage", "title", "guidance"],
+    fields: [
+      { name: "stage", label: "Etapa", type: "select", options: optionsFrom(playbookStageLabels) },
+      { name: "title", label: "Título", type: "text" },
+      { name: "guidance", label: "Orientações", type: "textarea" }
+    ]
+  }
+];
+
+const valueLabelMaps: Record<string, Record<string, string>> = {
+  followUpStage: followUpLabels,
+  status: { ...clientStatusLabels, ...processStatusLabels, ...socialStatusLabels },
+  category: messageCategoryLabels,
+  network: socialNetworkLabels,
+  format: socialFormatLabels,
+  stage: playbookStageLabels
+};
+
+function formatCell(field: string, value: unknown) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+
+  const labelMap = valueLabelMaps[field];
+  if (labelMap && typeof value === "string" && labelMap[value]) {
+    return labelMap[value];
+  }
+
+  if (field.toLowerCase().includes("value") && typeof value === "number") {
+    return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  const text = String(value);
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+}
+
+export function CrmScreen() {
+  const [activeSection, setActiveSection] = useState<SectionConfig>(sectionConfigs[0]);
+  const [items, setItems] = useState<CrmItem[]>([]);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<string>("guest");
+
+  const canWrite = userRole === "admin" || userRole === "reviewer";
+
+  const loadItems = useCallback(async (section: SectionConfig) => {
+    const token = getStoredSessionToken();
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await listCrmItems(section.section, token);
+      setItems(response.items);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os dados.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setUserRole(getStoredSessionUser()?.role ?? "guest");
+  }, []);
+
+  useEffect(() => {
+    setFormValues({});
+    setFeedback(null);
+    void loadItems(activeSection);
+  }, [activeSection, loadItems]);
+
+  const fieldLabels = useMemo(() => {
+    const labels: Record<string, string> = {};
+    for (const field of activeSection.fields) {
+      labels[field.name] = field.label;
+    }
+    return labels;
+  }, [activeSection]);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const token = getStoredSessionToken();
+    setSaving(true);
+    setError(null);
+    setFeedback(null);
+
+    const body: Record<string, unknown> = {};
+    for (const field of activeSection.fields) {
+      const raw = (formValues[field.name] ?? "").trim();
+      if (raw === "") {
+        continue;
+      }
+      body[field.name] = field.type === "number" ? Number(raw) : raw;
+    }
+
+    try {
+      await createCrmItem(activeSection.section, body, token);
+      setFeedback("Registro criado com sucesso.");
+      setFormValues({});
+      await loadItems(activeSection);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Não foi possível salvar.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AppShell
+      description="CRM do escritório: leads, clientes, processos, documentos, mensagens, redes sociais, prompts e o playbook do escritório inteligente."
+      eyebrow="Área do escritório"
+      title="CRM do escritório"
+    >
+      <nav aria-label="Seções do CRM" className="flex flex-wrap gap-2">
+        {sectionConfigs.map((config) => (
+          <button
+            key={config.section}
+            className={
+              config.section === activeSection.section
+                ? "rounded-full bg-bordeaux px-4 py-1.5 text-sm font-semibold text-white"
+                : "rounded-full border border-border-muted bg-surface-warm/60 px-4 py-1.5 text-sm font-semibold text-bordeaux hover:bg-surface-warm"
+            }
+            onClick={() => setActiveSection(config)}
+            type="button"
+          >
+            {config.label}
+          </button>
+        ))}
+      </nav>
+
+      <p className="mt-4 text-sm leading-6 text-ink-charcoal/80">{activeSection.description}</p>
+
+      {error ? (
+        <div className="mt-6">
+          <StatePanel description={error} title="Algo não saiu como esperado" />
+        </div>
+      ) : null}
+      {feedback ? (
+        <p className="mt-4 rounded-2xl bg-success-deep/12 px-4 py-3 text-sm font-semibold text-success-deep">
+          {feedback}
+        </p>
+      ) : null}
+
+      {canWrite ? (
+        <form
+          className="mt-6 grid gap-3 rounded-[28px] border border-border-muted bg-surface-warm/80 p-5 md:grid-cols-2"
+          onSubmit={handleSubmit}
+        >
+          <h2 className="font-serif text-lg uppercase tracking-tight text-bordeaux md:col-span-2">
+            Novo registro
+          </h2>
+          {activeSection.fields.map((field) => (
+            <label key={field.name} className={field.type === "textarea" ? "grid gap-1 text-sm md:col-span-2" : "grid gap-1 text-sm"}>
+              <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
+              {field.type === "textarea" ? (
+                <textarea
+                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                  placeholder={field.placeholder}
+                  rows={3}
+                  value={formValues[field.name] ?? ""}
+                />
+              ) : field.type === "select" ? (
+                <select
+                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                  value={formValues[field.name] ?? ""}
+                >
+                  <option value="">Selecionar…</option>
+                  {field.options?.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  min={field.type === "number" ? 0 : undefined}
+                  onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                  placeholder={field.placeholder}
+                  step={field.type === "number" ? "0.01" : undefined}
+                  type={field.type}
+                  value={formValues[field.name] ?? ""}
+                />
+              )}
+            </label>
+          ))}
+          <div className="md:col-span-2">
+            <button
+              className="rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
+              disabled={saving}
+              type="submit"
+            >
+              {saving ? "Salvando…" : "Adicionar"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="mt-6 rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3 text-sm text-ink-charcoal/70">
+          Seu perfil é de cliente: você pode consultar o CRM, mas só a equipe do escritório cria e edita registros.
+        </p>
+      )}
+
+      <section className="mt-6 overflow-x-auto rounded-[28px] border border-border-muted bg-white">
+        {loading ? (
+          <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
+        ) : items.length === 0 ? (
+          <p className="p-5 text-sm text-ink-charcoal/70">
+            Nenhum registro por aqui ainda. {canWrite ? "Use o formulário acima para começar." : ""}
+          </p>
+        ) : (
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-border-muted text-xs uppercase tracking-[0.16em] text-ink-charcoal/60">
+                {activeSection.tableFields.map((field) => (
+                  <th key={field} className="px-4 py-3 font-semibold">
+                    {fieldLabels[field] ?? field}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id} className="border-b border-border-muted/60 align-top last:border-0">
+                  {activeSection.tableFields.map((field) => (
+                    <td key={field} className="px-4 py-3">
+                      {formatCell(field, item[field])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </AppShell>
+  );
+}
