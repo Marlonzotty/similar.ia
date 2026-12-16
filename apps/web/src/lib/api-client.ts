@@ -402,3 +402,99 @@ export async function downloadRawReportPdf(id: string, token: string | null) {
 
   return response.blob();
 }
+// CRM do escritorio
+
+export const crmSections = [
+  "leads",
+  "clients",
+  "processes",
+  "documents",
+  "message-templates",
+  "social-posts",
+  "prompts",
+  "playbook"
+] as const;
+export type CrmSection = (typeof crmSections)[number];
+
+export type CrmItem = Record<string, unknown> & {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listCrmItems(section: CrmSection, token: string | null) {
+  return request<{ items: CrmItem[] }>(`/api/v1/crm/${section}`, { token });
+}
+
+export async function createCrmItem(section: CrmSection, body: Record<string, unknown>, token: string | null) {
+  return request<CrmItem>(`/api/v1/crm/${section}`, { method: "POST", body, token });
+}
+
+export async function updateCrmItem(section: CrmSection, id: string, body: Record<string, unknown>, token: string | null) {
+  return request<CrmItem>(`/api/v1/crm/${section}/${id}`, { method: "PATCH", body, token });
+}
+
+const CRM_DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+]);
+
+export const CRM_DOCUMENT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx";
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+export async function uploadCrmDocumentFile(id: string, file: File, token: string | null) {
+  if (!CRM_DOCUMENT_MIME_TYPES.has(file.type)) {
+    throw new Error("Tipo de arquivo não suportado. Use PDF, PNG, JPG ou DOCX.");
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error("Arquivo maior que 15 MB.");
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return request<CrmItem>(`/api/v1/crm/documents/${id}/file`, {
+    method: "POST",
+    body: {
+      filename: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      contentBase64: bytesToBase64(bytes)
+    },
+    token
+  });
+}
+
+export async function downloadCrmDocumentFile(id: string, token: string | null) {
+  const response = await fetch(`${API_BASE_URL}/api/v1/crm/documents/${id}/file`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    cache: "no-store"
+  });
+
+  if (!response.ok) {
+    let message = "Não foi possível baixar o arquivo.";
+    try {
+      const payload = (await response.json()) as ApiErrorPayload;
+      if (payload.message) {
+        message = payload.message;
+      }
+    } catch {
+      // mantem a mensagem padrao
+    }
+    throw new Error(message);
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/u.exec(disposition);
+  const filename = match?.[1] ?? "documento";
+  return { blob: await response.blob(), filename };
+}

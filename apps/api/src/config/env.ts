@@ -18,12 +18,15 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3333),
   CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(1).default("change-me"),
+  LEGACY_PASSWORD_SALT: z.string().optional(),
   DATABASE_URL: z.string().min(1).default("postgres://user:password@localhost:5432/similiaria"),
   DATABASE_SSL: z
     .union([z.literal("true"), z.literal("false")])
     .default("false")
     .transform((value) => value === "true"),
   LAUD_STORAGE_DIR: z.string().min(1).default("./data/laudos"),
+  CRM_STORE: z.enum(["memory", "database"]).default("memory"),
+  CRM_ENABLED: z.preprocess((value) => value === "" ? undefined : value, z.enum(["true", "false"]).optional()),
   LAUD_OCR_IMAGE: z.string().min(1).default("jbarlow83/ocrmypdf-alpine@sha256:e28221f8e3e42fb4f560d146d347ad414b55d8ad1b46eaed112b7322b7a417f7"),
   AI_PROVIDER_API_KEY: z.string().min(1).optional(),
   AI_PROVIDER_MODEL: z.string().min(1).default("gpt-4.1-mini"),
@@ -55,4 +58,15 @@ const envSchema = z.object({
   SMTP_PASS: z.string().min(1).optional()
 });
 
-export const env = envSchema.parse(process.env);
+const parsed = envSchema.parse(process.env);
+export const env = {
+  ...parsed,
+  crmEnabled: parsed.CRM_ENABLED === "true" || (parsed.CRM_ENABLED === undefined && parsed.NODE_ENV !== "production")
+};
+if (env.NODE_ENV === "production" && env.crmEnabled && env.CRM_STORE !== "database") {
+  throw new Error("Production CRM requires CRM_STORE=database.");
+}
+
+if (env.NODE_ENV === "production" && env.SESSION_SECRET.trim().length < 32) {
+  throw new Error("Set a non-default SESSION_SECRET of at least 32 characters before production startup.");
+}

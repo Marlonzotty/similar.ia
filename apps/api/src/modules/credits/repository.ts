@@ -97,3 +97,11 @@ export async function consumeCreditsForLaud(userId: string, laudId: string, cred
     return { ok: true as const, balance: after };
   });
 }
+
+export async function hasPurchasedLaudAccess(userId: string, laudId: string) {
+  const result = await queryDatabase(
+    "SELECT 1 FROM user_laud_access WHERE user_id = $1 AND laud_id = $2 AND access_count > 0",
+    [userId, laudId]
+  );
+  return Boolean(result.rowCount);
+}

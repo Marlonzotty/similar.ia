@@ -14,7 +14,7 @@ import { env } from "../../config/env";
 
 const loginSchema = z.object({
   email: z.string().trim().min(1).max(190),
-  password: z.string().min(1)
+  password: z.string().min(1).max(200)
 });
 
 const signupSchema = z.object({
@@ -32,12 +32,14 @@ const verifyEmailSchema = z.object({
   token: z.string().regex(/^[a-f0-9]{64}$/i)
 });
 
+function secureFlag() { return env.NODE_ENV === "production" ? "; Secure" : ""; }
+
 function buildSessionCookie(token: string) {
-  return `${getSessionCookieName()}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax`;
+  return `${getSessionCookieName()}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secureFlag()}`;
 }
 
 function buildExpiredSessionCookie() {
-  return `${getSessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  return `${getSessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag()}`;
 }
 
 function readBearerToken(authorization: string | undefined) {

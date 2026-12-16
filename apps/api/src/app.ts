@@ -8,6 +8,7 @@ import { registerFileRoutes } from "./modules/files/routes";
 import { registerHealthRoutes } from "./modules/health/routes";
 import { registerIngestionRoutes } from "./modules/ingestion/routes";
 import { registerCreditRoutes } from "./modules/credits/routes";
+import { registerCrmRoutes } from "./modules/crm/routes";
 import { registerReportRoutes } from "./modules/reports/routes";
 import { registerReviewRoutes } from "./modules/review/routes";
 import { registerSearchRoutes } from "./modules/search/routes";
@@ -102,6 +103,7 @@ export function createApp() {
   app.register(registerAuditRoutes);
   app.register(registerIngestionRoutes);
   app.register(registerCreditRoutes);
+  if (env.crmEnabled) app.register(registerCrmRoutes);
 
   return app;
 }

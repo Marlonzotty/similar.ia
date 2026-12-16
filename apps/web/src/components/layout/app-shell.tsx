@@ -93,6 +93,11 @@ export function AppShell({ title, eyebrow, description, creditsRemaining, childr
                   </Link>
                 </>
               ) : null}
+              {userRole !== "guest" && (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_CRM_ENABLED === "true") ? (
+                <Link className="rounded-full border border-surface-cream px-4 py-1.5 font-semibold text-surface-cream hover:border-surface-warm hover:text-white" href={"/crm" as Route}>
+                  CRM
+                </Link>
+              ) : null}
               {userRole === "guest" ? <Link className="font-semibold underline underline-offset-4" href="/login">Entrar</Link> : <button
                 className="rounded-full bg-surface-warm px-4 py-1.5 font-bold text-bordeaux hover:bg-white"
                 onClick={handleLogout}

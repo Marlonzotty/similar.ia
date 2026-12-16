@@ -7,7 +7,7 @@ import { login } from "../../lib/api-client";
 import { storeSession } from "../../lib/auth";
 import { ButterflyScene } from "./butterfly-scene";
 
-const seedAccounts = [
+const seedAccounts = process.env.NODE_ENV === "production" ? [] : [
   { email: "admin@similiaria.local", password: "admin123", role: "admin" },
   { email: "reviewer@similiaria.local", password: "reviewer123", role: "reviewer" },
   { email: "client@similiaria.local", password: "client123", role: "client" }
@@ -15,8 +15,8 @@ const seedAccounts = [
 
 export function LoginScreen() {
   const router = useRouter();
-  const [email, setEmail] = useState(seedAccounts[0].email);
-  const [password, setPassword] = useState(seedAccounts[0].password);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,7 +49,7 @@ export function LoginScreen() {
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-bordeaux-soft">Autenticacao SimilarIA</p>
             <h1 className="mt-3 max-w-lg font-serif text-5xl leading-tight text-bordeaux">Acesso editorial e operacional.</h1>
             <p className="mt-4 max-w-xl text-sm leading-8 text-ink-charcoal/75">
-              A Parte 4 usa os usuarios seed da Parte 3 para acionar a fila editorial, criar laudos, anexar PDF e executar a revisao.
+              Entre na sua conta para acessar os recursos autorizados do SimilarIA.
             </p>
             <div className="mt-8 grid max-w-xl gap-3">
               {seedAccounts.map((account) => (

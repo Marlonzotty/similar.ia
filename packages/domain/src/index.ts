@@ -242,3 +242,170 @@ export function canTransitionReport(
 
   return { ok: true };
 }
+
+// ---------------------------------------------------------------------------
+// CRM do escritorio
+// Funcoes demonstradas no video de referencia (CRM em Notion compartilhado
+// com o escritorio): pipeline de leads, clientes, processos em andamento,
+// documentos do cliente, modelos de mensagens, redes sociais, prompts de IA
+// e o playbook "Escritorio inteligente".
+
+export const crmFollowUpStageValues = [
+  "follow_up_1",
+  "follow_up_2",
+  "follow_up_3",
+  "concluido"
+] as const;
+export type CrmFollowUpStage = (typeof crmFollowUpStageValues)[number];
+
+export type CrmLead = {
+  id: string;
+  name: string;
+  firstContactAt: string | null;
+  phone: string;
+  practiceArea: string;
+  notes: string;
+  source: string;
+  lastContactAt: string | null;
+  followUpStage: CrmFollowUpStage;
+  quotedValue: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const crmClientStatusValues = [
+  "aguardando_documentacao",
+  "cobrar_documentacao",
+  "documentacao_completa",
+  "ativo",
+  "encerrado"
+] as const;
+export type CrmClientStatus = (typeof crmClientStatusValues)[number];
+
+export type CrmClient = {
+  id: string;
+  name: string;
+  status: CrmClientStatus;
+  practiceArea: string;
+  value: number | null;
+  paymentMethod: string;
+  phone: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const crmProcessStatusValues = [
+  "em_andamento",
+  "concluido",
+  "fase_recursal"
+] as const;
+export type CrmProcessStatus = (typeof crmProcessStatusValues)[number];
+
+export type CrmProcess = {
+  id: string;
+  clientName: string;
+  court: string;
+  caseNumber: string;
+  filedAt: string | null;
+  phase: string;
+  responseDeadline: string | null;
+  status: CrmProcessStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CrmClientDocument = {
+  id: string;
+  clientName: string;
+  clientId: string | null;
+  title: string;
+  fileUrl: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const crmMessageCategoryValues = [
+  "follow_up",
+  "primeiro_contato",
+  "pos_reuniao",
+  "whatsapp_objecao",
+  "captacao",
+  "remarketing"
+] as const;
+export type CrmMessageCategory = (typeof crmMessageCategoryValues)[number];
+
+export type CrmMessageTemplate = {
+  id: string;
+  category: CrmMessageCategory;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const crmSocialNetworkValues = ["instagram_tiktok", "facebook"] as const;
+export type CrmSocialNetwork = (typeof crmSocialNetworkValues)[number];
+
+export const crmSocialPostFormatValues = [
+  "post",
+  "reels",
+  "reels_lofi",
+  "story"
+] as const;
+export type CrmSocialPostFormat = (typeof crmSocialPostFormatValues)[number];
+
+export const crmSocialPostStatusValues = [
+  "nao_iniciada",
+  "a_postar",
+  "publicado"
+] as const;
+export type CrmSocialPostStatus = (typeof crmSocialPostStatusValues)[number];
+
+export type CrmSocialPost = {
+  id: string;
+  network: CrmSocialNetwork;
+  format: CrmSocialPostFormat;
+  title: string;
+  centralTheme: string;
+  scheduledFor: string | null;
+  status: CrmSocialPostStatus;
+  notes: string;
+  caption: string;
+  inspirationUrl: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CrmAiPrompt = {
+  id: string;
+  title: string;
+  purpose: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const crmPlaybookStageValues = [
+  "primeiro_contato",
+  "primeira_reuniao",
+  "primeira_reuniao_prospeccao",
+  "pos_contratacao",
+  "acompanhamento_processo",
+  "audiencia_instrucao",
+  "sentenca_encerramento",
+  "pos_venda",
+  "mensagens_captacao",
+  "remarketing"
+] as const;
+export type CrmPlaybookStage = (typeof crmPlaybookStageValues)[number];
+
+export type CrmPlaybookStep = {
+  id: string;
+  stage: CrmPlaybookStage;
+  title: string;
+  guidance: string;
+  createdAt: string;
+  updatedAt: string;
+};

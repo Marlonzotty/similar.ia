@@ -1,4 +1,6 @@
 import test from "node:test";
+import { scryptSync } from "node:crypto";
+import { env } from "../../config/env";
 import assert from "node:assert/strict";
 import { createApp } from "../../app";
 import { queryDatabase } from "../../db/client";
@@ -172,6 +174,36 @@ test("changing password requires the current password and invalidates old sessio
       payload: { email, password: "senha-nova-123" }
     });
     assert.equal(newPasswordLogin.statusCode, 200);
+  } finally {
+    await removeUser(userId);
+    await app.close();
+  }
+});
+
+test("legacy password upgrades and only a verified, granted account becomes staff", async () => {
+  const app = createApp();
+  const email = `fixture-${crypto.randomUUID()}@example.test`;
+  const password = "Fictitious-pass-39";
+  const legacyHash = scryptSync(password, env.LEGACY_PASSWORD_SALT || env.SESSION_SECRET, 64).toString("hex");
+  let userId: string | undefined;
+  try {
+    const created = await queryDatabase<{ id: string }>(
+      "INSERT INTO app_users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id", ["Fictitious named account", email, legacyHash]
+    );
+    userId = created.rows[0].id;
+    await queryDatabase("INSERT INTO app_user_staff (user_id, role) VALUES ($1, 'reviewer')", [userId]);
+    const login = await app.inject({ method: "POST", url: "/api/v1/auth/login", payload: { email, password } });
+    assert.equal(login.statusCode, 200);
+    assert.equal(login.json().user.role, "client");
+    const stored = await queryDatabase<{ password_hash: string }>("SELECT password_hash FROM app_users WHERE id = $1", [userId]);
+    assert.match(stored.rows[0].password_hash, /^scrypt-v2\$/u);
+    await queryDatabase("UPDATE app_users SET email_verified = TRUE WHERE id = $1", [userId]);
+    const headers = { authorization: `Bearer ${login.json().session.token}` };
+    const verified = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers });
+    assert.equal(verified.json().user.role, "reviewer");
+    await queryDatabase("DELETE FROM app_user_staff WHERE user_id = $1", [userId]);
+    const revoked = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers });
+    assert.equal(revoked.json().user.role, "client");
   } finally {
     await removeUser(userId);
     await app.close();
