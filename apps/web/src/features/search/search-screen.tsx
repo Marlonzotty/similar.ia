@@ -261,6 +261,9 @@ export function SearchScreen() {
           </Link>
           {storedUser && !needsLogin ? (
             <nav aria-label="Conta" className="flex flex-wrap items-center justify-end gap-3 text-sm">
+              {(process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_CRM_ENABLED === "true") && (
+                <Link href="/crm" className="font-semibold underline underline-offset-4">CRM</Link>
+              )}
               {storedUser.role === "client" ? <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-bold text-bordeaux">{storedUser.credits} créditos</span> : <Link href="/admin/reports" className="underline underline-offset-4">Área editorial</Link>}
               <Link href="/login" className="underline underline-offset-4">Trocar conta</Link>
             </nav>
