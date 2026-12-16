@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { getCreditBalance, grantCredits } from "./modules/credits/repository";
 import { createApp } from "./app";
 import { resetTestState } from "./test/test-helpers";
 
@@ -129,6 +130,15 @@ test("admin publishes a new report and client can find and open it", async () =>
   assert.equal(searchResponse.statusCode, 200);
   assert.equal(searchResponse.json().items.some((item: { reportId: string }) => item.reportId === reportId), true);
 
+  const clientHeaders = { authorization: `Bearer ${clientToken}` };
+  const deniedDownload = await app.inject({ method: "GET", url: `/api/v1/reports/${reportId}/download`, headers: clientHeaders });
+  assert.equal(deniedDownload.statusCode, 403);
+  const editorialList = await app.inject({ method: "GET", url: "/api/v1/admin/raw-reports", headers: clientHeaders });
+  assert.equal(editorialList.statusCode, 403);
+  const editorialDownload = await app.inject({ method: "GET", url: `/api/v1/admin/raw-reports/${crypto.randomUUID()}/file`, headers: clientHeaders });
+  assert.equal(editorialDownload.statusCode, 403);
+  await grantCredits("seed-client", 20);
+
   const detailResponse = await app.inject({
     method: "GET",
     url: `/api/v1/reports/${reportId}`,
@@ -140,6 +150,7 @@ test("admin publishes a new report and client can find and open it", async () =>
   assert.equal(detailResponse.statusCode, 200);
   assert.equal(detailResponse.json().id, reportId);
 
+  const balanceAfterOpen = await getCreditBalance("seed-client");
   const downloadResponse = await app.inject({
     method: "GET",
     url: `/api/v1/reports/${reportId}/download`,
@@ -150,6 +161,7 @@ test("admin publishes a new report and client can find and open it", async () =>
 
   assert.equal(downloadResponse.statusCode, 200);
   assert.deepEqual(downloadResponse.rawPayload, pdfBytes);
+  assert.equal(await getCreditBalance("seed-client"), balanceAfterOpen);
 
   const metricsResponse = await app.inject({
     method: "GET",
