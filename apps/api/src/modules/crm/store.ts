@@ -8,105 +8,101 @@ import type {
   CrmProcess,
   CrmSocialPost
 } from "@similiaria/domain";
+import { env } from "../../config/env";
+import { dbCrmStore } from "./repository";
+import { messageTemplateSeed, playbookSeed } from "./seeds";
 
-type BaseItem = { id: string; createdAt: string; updatedAt: string };
+export type CrmBaseItem = { id: string; createdAt: string; updatedAt: string };
 
-function makeItem<T>(input: T): T & BaseItem {
+// Todo registro do CRM pertence a um login (ownerId = id do usuario autenticado).
+// Nenhuma rota lista, cria ou altera registro de outro login.
+export type CrmCollection<T extends CrmBaseItem, I> = {
+  list: (ownerId: string) => Promise<T[]>;
+  create: (ownerId: string, input: I) => Promise<T>;
+  update: (ownerId: string, id: string, input: Partial<I>) => Promise<T | null>;
+};
+
+export type CrmStore = {
+  attachDocument: (ownerId: string, documentId: string, fileUrl: string) => Promise<CrmClientDocument | null>;
+  leads: CrmCollection<CrmLead, Omit<CrmLead, keyof CrmBaseItem>>;
+  clients: CrmCollection<CrmClient, Omit<CrmClient, keyof CrmBaseItem>>;
+  processes: CrmCollection<CrmProcess, Omit<CrmProcess, keyof CrmBaseItem>>;
+  clientDocuments: CrmCollection<CrmClientDocument, Omit<CrmClientDocument, keyof CrmBaseItem>>;
+  messageTemplates: CrmCollection<CrmMessageTemplate, Omit<CrmMessageTemplate, keyof CrmBaseItem>>;
+  socialPosts: CrmCollection<CrmSocialPost, Omit<CrmSocialPost, keyof CrmBaseItem>>;
+  aiPrompts: CrmCollection<CrmAiPrompt, Omit<CrmAiPrompt, keyof CrmBaseItem>>;
+  playbookSteps: CrmCollection<CrmPlaybookStep, Omit<CrmPlaybookStep, keyof CrmBaseItem>>;
+};
+
+type Owned<T> = T & { ownerId: string };
+
+function makeItem<T>(input: T): T & CrmBaseItem {
   const now = new Date().toISOString();
   return { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
 }
 
-function createCollection<T>(seed: T[] = []) {
-  const seedCopy = seed.map((item) => ({ ...item }));
-  const items: (T & BaseItem)[] = seedCopy.map(makeItem);
+function createMemoryCollection<I extends object>(
+  seed: I[] = []
+): CrmCollection<I & CrmBaseItem, I> & { reset: () => void } {
+  type Item = I & CrmBaseItem;
+  const items: Owned<Item>[] = [];
+  const seededOwners = new Set<string>();
+
+  const ensureSeed = (ownerId: string) => {
+    if (seed.length > 0 && !seededOwners.has(ownerId)) {
+      seededOwners.add(ownerId);
+      for (const entry of seed) {
+        items.push({ ...makeItem({ ...entry }), ownerId });
+      }
+    }
+  };
 
   return {
-    list: () => items,
-    create: (input: T) => {
+    list: async (ownerId) => {
+      ensureSeed(ownerId);
+      return items
+        .filter((item) => item.ownerId === ownerId)
+        .map(({ ownerId: _ownerId, ...item }) => item as Item);
+    },
+    create: async (ownerId, input: I) => {
+      ensureSeed(ownerId);
       const item = makeItem(input);
-      items.unshift(item);
+      items.unshift({ ...item, ownerId });
       return item;
     },
-    update: (id: string, input: Partial<T>) => {
-      const index = items.findIndex((item) => item.id === id);
+    update: async (ownerId, id: string, input: Partial<I>) => {
+      const index = items.findIndex((item) => item.id === id && item.ownerId === ownerId);
       if (index === -1) {
         return null;
       }
-      items[index] = { ...items[index], ...input, updatedAt: new Date().toISOString() };
-      return items[index];
+      const current = items[index];
+      const updated = { ...current, ...input, updatedAt: new Date().toISOString() };
+      items[index] = updated;
+      const { ownerId: _ownerId, ...item } = updated;
+      return item as Item;
     },
-    reset: (nextSeed: T[] = []) => {
+    reset: () => {
       items.length = 0;
-      items.push(...nextSeed.map((item) => makeItem({ ...item })));
+      seededOwners.clear();
     }
   };
 }
 
-// Sementes inspiradas no video de referencia: modelos de mensagens e as etapas
-// do "Escritorio inteligente" ja nascem preenchidos para o escritorio adaptar.
+const leads = createMemoryCollection<Omit<CrmLead, keyof CrmBaseItem>>();
+const clients = createMemoryCollection<Omit<CrmClient, keyof CrmBaseItem>>();
+const processes = createMemoryCollection<Omit<CrmProcess, keyof CrmBaseItem>>();
+const clientDocuments = createMemoryCollection<Omit<CrmClientDocument, keyof CrmBaseItem>>();
+const messageTemplates = createMemoryCollection<Omit<CrmMessageTemplate, keyof CrmBaseItem>>(messageTemplateSeed);
+const socialPosts = createMemoryCollection<Omit<CrmSocialPost, keyof CrmBaseItem>>();
+const aiPrompts = createMemoryCollection<Omit<CrmAiPrompt, keyof CrmBaseItem>>();
+const playbookSteps = createMemoryCollection<Omit<CrmPlaybookStep, keyof CrmBaseItem>>(playbookSeed);
 
-const messageTemplateSeed: Array<Omit<CrmMessageTemplate, keyof BaseItem>> = [
-  {
-    category: "follow_up",
-    title: "Follow-up 1 - lembrete de contato",
-    content:
-      "Oi, {nome}! Tudo bem? Passando para lembrar do nosso contato. Fico a disposicao para qualquer duvida sobre o seu caso."
+const memoryCrmStore: CrmStore = {
+  attachDocument: async (ownerId, id, fileUrl) => {
+    const document = (await clientDocuments.list(ownerId)).find((item) => item.id === id);
+    if (!document || document.fileUrl) return null;
+    return clientDocuments.update(ownerId, id, { fileUrl });
   },
-  {
-    category: "follow_up",
-    title: "Follow-up 2 - caso ainda sem resposta",
-    content:
-      "Oi, {nome}! Sei que a correria do dia a dia e grande. Se ainda fizer sentido para voce, posso te explicar os proximos passos do seu caso por aqui mesmo."
-  },
-  {
-    category: "primeiro_contato",
-    title: "Primeiro contato com o lead",
-    content:
-      "Ola, {nome}! Obrigada por entrar em contato. Para eu entender melhor o seu caso, voce pode me contar resumidamente o que aconteceu?"
-  },
-  {
-    category: "pos_reuniao",
-    title: "Mensagem de pos-reuniao",
-    content:
-      "Oi, {nome}! Foi um prazer conversar com voce. Segue o resumo do que combinamos na reuniao e os documentos que preciso para darmos andamento."
-  },
-  {
-    category: "whatsapp_objecao",
-    title: "Reativar cliente que sumiu apos perguntar o preco",
-    content:
-      "Oi, {nome}! Sei que o valor e uma decisao importante. Se quiser, posso detalhar o que esta incluso e as formas de pagamento para voce decidir com calma."
-  },
-  {
-    category: "captacao",
-    title: "Mensagem de captacao (indicacao)",
-    content:
-      "Ola, {nome}! Recebi o seu contato por indicacao e ficarei feliz em ajudar. Quando podemos conversar sobre o seu caso?"
-  }
-];
-
-const playbookSeed: Array<Omit<CrmPlaybookStep, keyof BaseItem>> = [
-  { stage: "primeiro_contato", title: "Primeiro contato", guidance: "Como recepcionar o lead, o que perguntar e o que registrar no CRM no primeiro contato." },
-  { stage: "primeira_reuniao", title: "Primeira reuniao", guidance: "Roteiro da primeira reuniao: escuta do caso, alinhamento de expectativas e proximos passos." },
-  { stage: "primeira_reuniao_prospeccao", title: "Primeira reuniao de prospeccao", guidance: "Roteiro para reunioes de prospeccao ativa de novos clientes." },
-  { stage: "pos_contratacao", title: "Pos contratacao / inicio do processo", guidance: "Checklist do que acontece logo apos a contratacao: documentos, procuracao e protocolo inicial." },
-  { stage: "acompanhamento_processo", title: "Acompanhamento do processo", guidance: "Rotina de acompanhamento: prazos, atualizacoes ao cliente e registro no CRM." },
-  { stage: "audiencia_instrucao", title: "Audiencia e fase de instrucao", guidance: "Preparacao do cliente e dos documentos para audiencias e fase de instrucao." },
-  { stage: "sentenca_encerramento", title: "Sentenca / Encerramento", guidance: "Comunicacao da sentenca ao cliente e passos de encerramento do caso." },
-  { stage: "pos_venda", title: "Pos venda", guidance: "Relacionamento apos o encerramento: satisfacao, indicacoes e novas demandas." },
-  { stage: "mensagens_captacao", title: "Mensagens de captacao", guidance: "Modelos e orientacoes das mensagens usadas para captar novos clientes." },
-  { stage: "remarketing", title: "Remarketing", guidance: "Como reabordar leads antigos e clientes inativos sem parecer insistente." }
-];
-
-const leads = createCollection<Omit<CrmLead, keyof BaseItem>>();
-const clients = createCollection<Omit<CrmClient, keyof BaseItem>>();
-const processes = createCollection<Omit<CrmProcess, keyof BaseItem>>();
-const clientDocuments = createCollection<Omit<CrmClientDocument, keyof BaseItem>>();
-const messageTemplates = createCollection<Omit<CrmMessageTemplate, keyof BaseItem>>(messageTemplateSeed);
-const socialPosts = createCollection<Omit<CrmSocialPost, keyof BaseItem>>();
-const aiPrompts = createCollection<Omit<CrmAiPrompt, keyof BaseItem>>();
-const playbookSteps = createCollection<Omit<CrmPlaybookStep, keyof BaseItem>>(playbookSeed);
-
-export const crmCollections = {
   leads,
   clients,
   processes,
@@ -117,13 +113,15 @@ export const crmCollections = {
   playbookSteps
 };
 
+export const crmStore: CrmStore = env.CRM_STORE === "database" ? dbCrmStore : memoryCrmStore;
+
 export function resetCrmStore() {
   leads.reset();
   clients.reset();
   processes.reset();
   clientDocuments.reset();
-  messageTemplates.reset(messageTemplateSeed);
+  messageTemplates.reset();
   socialPosts.reset();
   aiPrompts.reset();
-  playbookSteps.reset(playbookSeed);
+  playbookSteps.reset();
 }

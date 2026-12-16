@@ -10,7 +10,7 @@ import {
   crmSocialPostStatusValues
 } from "@similiaria/domain";
 
-const optionalDate = z.string().trim().min(1).max(40).nullable().optional();
+const optionalDate = z.string().trim().date().nullable().optional();
 const shortText = z.string().trim().max(300);
 const longText = z.string().trim().max(5000);
 const optionalMoney = z.number().nonnegative().max(100000000).nullable().optional();
@@ -18,10 +18,10 @@ const optionalMoney = z.number().nonnegative().max(100000000).nullable().optiona
 export const createLeadSchema = z.object({
   name: z.string().trim().min(1).max(200),
   firstContactAt: optionalDate,
-  phone: shortText.default(""),
-  practiceArea: shortText.default(""),
+  phone: z.string().trim().max(40).default(""),
+  practiceArea: z.string().trim().max(120).default(""),
   notes: longText.default(""),
-  source: shortText.default(""),
+  source: z.string().trim().max(120).default(""),
   lastContactAt: optionalDate,
   followUpStage: z.enum(crmFollowUpStageValues).default("follow_up_1"),
   quotedValue: optionalMoney
@@ -31,20 +31,20 @@ export const updateLeadSchema = createLeadSchema.partial();
 export const createClientSchema = z.object({
   name: z.string().trim().min(1).max(200),
   status: z.enum(crmClientStatusValues).default("aguardando_documentacao"),
-  practiceArea: shortText.default(""),
+  practiceArea: z.string().trim().max(120).default(""),
   value: optionalMoney,
-  paymentMethod: shortText.default(""),
-  phone: shortText.default(""),
+  paymentMethod: z.string().trim().max(120).default(""),
+  phone: z.string().trim().max(40).default(""),
   notes: longText.default("")
 });
 export const updateClientSchema = createClientSchema.partial();
 
 export const createProcessSchema = z.object({
   clientName: z.string().trim().min(1).max(200),
-  court: shortText.default(""),
+  court: z.string().trim().max(20).default(""),
   caseNumber: z.string().trim().max(60).default(""),
   filedAt: optionalDate,
-  phase: shortText.default(""),
+  phase: z.string().trim().max(200).default(""),
   responseDeadline: optionalDate,
   status: z.enum(crmProcessStatusValues).default("em_andamento")
 });
@@ -53,10 +53,9 @@ export const updateProcessSchema = createProcessSchema.partial();
 export const createClientDocumentSchema = z.object({
   clientName: z.string().trim().min(1).max(200),
   title: z.string().trim().min(1).max(300),
-  fileUrl: z.string().trim().max(1000).default(""),
   notes: longText.default("")
-});
-export const updateClientDocumentSchema = createClientDocumentSchema.partial();
+}).strict();
+export const updateClientDocumentSchema = createClientDocumentSchema.partial().strict();
 
 export const createMessageTemplateSchema = z.object({
   category: z.enum(crmMessageCategoryValues),

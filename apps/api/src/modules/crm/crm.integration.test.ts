@@ -22,7 +22,7 @@ async function login(email: string, password: string) {
   return { app, token };
 }
 
-test("admin cria, lista e atualiza um lead do CRM", async () => {
+test("usuario cria, lista e atualiza um lead do proprio CRM", async () => {
   const { app, token } = await login("admin@similiaria.local", "admin123");
 
   const createResponse = await app.inject({
@@ -68,58 +68,162 @@ test("admin cria, lista e atualiza um lead do CRM", async () => {
   await app.close();
 });
 
-test("cliente autenticado le o CRM mas nao pode criar registros", async () => {
-  const { app, token } = await login("client@similiaria.local", "client123");
+test("cada login tem o proprio CRM: dados de um usuario nao aparecem para outro", async () => {
+  const owner = await login("admin@similiaria.local", "admin123");
 
-  const listResponse = await app.inject({
-    method: "GET",
-    url: "/api/v1/crm/processes",
-    headers: { authorization: `Bearer ${token}` }
+  const createResponse = await owner.app.inject({
+    method: "POST",
+    url: "/api/v1/crm/leads",
+    headers: { authorization: `Bearer ${owner.token}` },
+    payload: { name: "Lead do admin", followUpStage: "follow_up_1" }
   });
+  assert.equal(createResponse.statusCode, 201);
+  const leadId = createResponse.json().id as string;
+  await owner.app.close();
 
+  const other = await login("client@similiaria.local", "client123");
+  const auth = { authorization: `Bearer ${other.token}` };
+
+  const listResponse = await other.app.inject({ method: "GET", url: "/api/v1/crm/leads", headers: auth });
   assert.equal(listResponse.statusCode, 200);
+  assert.equal(listResponse.json().items.length, 0);
+
+  const updateResponse = await other.app.inject({
+    method: "PATCH",
+    url: `/api/v1/crm/leads/${leadId}`,
+    headers: auth,
+    payload: { followUpStage: "concluido" }
+  });
+  assert.equal(updateResponse.statusCode, 404);
+
+  const docResponse = await other.app.inject({ method: "GET", url: "/api/v1/crm/documents", headers: auth });
+  assert.equal(docResponse.json().items.length, 0);
+
+  await other.app.close();
+});
+
+test("qualquer perfil autenticado tem o CRM completo dentro do login", async () => {
+  const { app, token } = await login("client@similiaria.local", "client123");
+  const auth = { authorization: `Bearer ${token}` };
+
+  for (const path of ["leads", "clients", "processes", "documents", "message-templates", "social-posts", "prompts", "playbook"]) {
+    const response = await app.inject({ method: "GET", url: `/api/v1/crm/${path}`, headers: auth });
+    assert.equal(response.statusCode, 200, `esperava 200 em ${path}`);
+  }
 
   const createResponse = await app.inject({
     method: "POST",
     url: "/api/v1/crm/processes",
-    headers: { authorization: `Bearer ${token}` },
+    headers: auth,
     payload: { clientName: "Hebe Camargo", court: "TJAM" }
   });
-
-  assert.equal(createResponse.statusCode, 403);
+  assert.equal(createResponse.statusCode, 201);
 
   await app.close();
 });
 
-test("playbook do escritorio inteligente nasce com as etapas do video", async () => {
-  const { app, token } = await login("reviewer@similiaria.local", "reviewer123");
+test("playbook e mensagens nascem semeados por login, sem misturar usuarios", async () => {
+  const first = await login("reviewer@similiaria.local", "reviewer123");
+  const firstAuth = { authorization: `Bearer ${first.token}` };
 
-  const listResponse = await app.inject({
-    method: "GET",
-    url: "/api/v1/crm/playbook",
-    headers: { authorization: `Bearer ${token}` }
-  });
+  const playbookResponse = await first.app.inject({ method: "GET", url: "/api/v1/crm/playbook", headers: firstAuth });
+  assert.equal(playbookResponse.statusCode, 200);
+  const steps = playbookResponse.json().items as Array<{ stage: string }>;
+  assert.equal(steps.length, 10);
+  assert.ok(steps.some((step) => step.stage === "remarketing"));
 
-  assert.equal(listResponse.statusCode, 200);
-  const items = listResponse.json().items as Array<{ stage: string; title: string }>;
-  assert.equal(items.length, 10);
-  const stages = items.map((item) => item.stage);
-  assert.ok(stages.includes("primeiro_contato"));
-  assert.ok(stages.includes("audiencia_instrucao"));
-  assert.ok(stages.includes("remarketing"));
-
-  const templatesResponse = await app.inject({
-    method: "GET",
-    url: "/api/v1/crm/message-templates",
-    headers: { authorization: `Bearer ${token}` }
-  });
-
-  assert.equal(templatesResponse.statusCode, 200);
-  const templates = templatesResponse.json().items as Array<{ category: string }>;
+  const templatesResponse = await first.app.inject({ method: "GET", url: "/api/v1/crm/message-templates", headers: firstAuth });
+  const templates = templatesResponse.json().items as Array<{ id: string; category: string }>;
   assert.ok(templates.length >= 5);
   assert.ok(templates.some((template) => template.category === "whatsapp_objecao"));
 
-  await app.close();
+  const editResponse = await first.app.inject({
+    method: "PATCH",
+    url: `/api/v1/crm/message-templates/${templates[0].id}`,
+    headers: firstAuth,
+    payload: { title: "Modelo editado pelo reviewer" }
+  });
+  assert.equal(editResponse.statusCode, 200);
+  await first.app.close();
+
+  const second = await login("admin@similiaria.local", "admin123");
+  const secondAuth = { authorization: `Bearer ${second.token}` };
+
+  const secondTemplates = await second.app.inject({ method: "GET", url: "/api/v1/crm/message-templates", headers: secondAuth });
+  const secondItems = secondTemplates.json().items as Array<{ title: string }>;
+  assert.ok(secondItems.length >= 5);
+  assert.ok(!secondItems.some((template) => template.title === "Modelo editado pelo reviewer"));
+
+  await second.app.close();
+});
+
+test("documentos: upload e download exigem o dono do registro", async () => {
+  const owner = await login("admin@similiaria.local", "admin123");
+  const ownerAuth = { authorization: `Bearer ${owner.token}` };
+
+  const createResponse = await owner.app.inject({
+    method: "POST",
+    url: "/api/v1/crm/documents",
+    headers: ownerAuth,
+    payload: { clientName: "Cliente A", title: "Documento para upload" }
+  });
+  assert.equal(createResponse.statusCode, 201);
+  const documentId = createResponse.json().id as string;
+  await owner.app.close();
+
+  const stranger = await login("client@similiaria.local", "client123");
+  const strangerAuth = { authorization: `Bearer ${stranger.token}` };
+  const pdf = Buffer.from("%PDF-1.7 teste");
+  const payload = {
+    filename: "doc.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: pdf.byteLength,
+    contentBase64: pdf.toString("base64")
+  };
+
+  const strangerUpload = await stranger.app.inject({
+    method: "POST",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: strangerAuth,
+    payload
+  });
+  assert.equal(strangerUpload.statusCode, 404);
+
+  const strangerDownload = await stranger.app.inject({
+    method: "GET",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: strangerAuth
+  });
+  assert.equal(strangerDownload.statusCode, 404);
+  await stranger.app.close();
+
+  const ownerAgain = await login("admin@similiaria.local", "admin123");
+  const ownerAgainAuth = { authorization: `Bearer ${ownerAgain.token}` };
+
+  const invalidUpload = await ownerAgain.app.inject({
+    method: "POST",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: ownerAgainAuth,
+    payload: { ...payload, contentBase64: "nao-e-base64-valido!!!" }
+  });
+  assert.equal(invalidUpload.statusCode, 400);
+
+  const noStorageUpload = await ownerAgain.app.inject({
+    method: "POST",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: ownerAgainAuth,
+    payload
+  });
+  assert.equal(noStorageUpload.statusCode, 503);
+
+  const pendingDownload = await ownerAgain.app.inject({
+    method: "GET",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: ownerAgainAuth
+  });
+  assert.equal(pendingDownload.statusCode, 410);
+
+  await ownerAgain.app.close();
 });
 
 test("atualizar item inexistente retorna 404", async () => {
@@ -127,12 +231,39 @@ test("atualizar item inexistente retorna 404", async () => {
 
   const response = await app.inject({
     method: "PATCH",
-    url: "/api/v1/crm/clients/nao-existe",
+    url: `/api/v1/crm/clients/${crypto.randomUUID()}`,
     headers: { authorization: `Bearer ${token}` },
     payload: { status: "ativo" }
   });
 
   assert.equal(response.statusCode, 404);
 
+  const invalidId = await app.inject({
+    method: "PATCH",
+    url: "/api/v1/crm/clients/nao-existe",
+    headers: { authorization: `Bearer ${token}` },
+    payload: { status: "ativo" }
+  });
+
+  assert.equal(invalidId.statusCode, 400);
+
   await app.close();
+});
+
+test("metadados de documento nao aceitam referencias de armazenamento", async () => {
+  const { app, token } = await login("client@similiaria.local", "client123");
+  const headers = { authorization: `Bearer ${token}` };
+  const input = { clientName: "Cliente de teste", title: "Documento de teste" };
+  try {
+    const response = await app.inject({ method: "POST", url: "/api/v1/crm/documents", payload: input, headers });
+    assert.equal(response.statusCode, 201);
+    const document = response.json();
+    assert.equal(document.hasFile, false);
+    assert.equal(Object.hasOwn(document, "fileUrl"), false);
+    const unexpected = await app.inject({
+      method: "PATCH", url: `/api/v1/crm/documents/${document.id}`,
+      payload: { fileUrl: "invalid-placeholder" }, headers
+    });
+    assert.equal(unexpected.statusCode, 400);
+  } finally { await app.close(); }
 });
