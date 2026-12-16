@@ -339,6 +339,7 @@ export type RawReportItem = {
   ocrApplied: boolean;
   qualityStatus: string;
   approvalStatus: "pending" | "approved";
+  commercialReportId: string | null;
   approvedAt: string | null;
   characterCount: string;
   analysisStatus: string;
@@ -376,6 +377,14 @@ export async function approveRawReport(id: string, token: string | null) {
   return request<{ id: string; approvalStatus: "approved"; approvedAt: string }>(`/api/v1/admin/raw-reports/${id}/approve`, {
     method: "POST",
     token
+  });
+}
+
+export async function linkRawReportToCommercialReport(id: string, reportId: string, token: string | null) {
+  return request<{ id: string; commercialReportId: string; approvalStatus: "approved"; message: string }>(`/api/v1/admin/raw-reports/${id}/link-commercial-report`, {
+    method: "POST",
+    token,
+    body: { reportId }
   });
 }
 

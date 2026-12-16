@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { getActorFromRequest } from "../auth/plugin";
 import { getPdfStream } from "../files/object-storage";
-import { approveRawLaud, getIngestionStatus, getRawLaudDetail, getRawLaudFile, listRawLauds } from "./repository";
+import { approveRawLaud, getIngestionStatus, getRawLaudDetail, getRawLaudFile, linkRawLaudToCommercialReport, listRawLauds } from "./repository";
 
 export async function registerIngestionRoutes(app: FastifyInstance) {
   app.get(
@@ -58,6 +58,27 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
   );
 
   app.post(
+    "/api/v1/admin/raw-reports/:id/link-commercial-report",
+    { preHandler: app.requireRole({ allow: ["admin"] }) },
+    async (request, reply) => {
+      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+      const { reportId } = z.object({ reportId: z.string().min(1) }).parse(request.body ?? {});
+      const result = await linkRawLaudToCommercialReport(id, reportId);
+
+      if (!result) {
+        return reply.code(409).send({
+          message: "A ingestao precisa estar aprovada e o item nao pode estar vinculado a outro registro comercial."
+        });
+      }
+
+      return {
+        ...result,
+        message: "Registro comercial vinculado. Defina o creditCost e publique o laudo para liberar o acesso do cliente."
+      };
+    }
+  );
+
+  app.post(
     "/api/v1/admin/raw-reports/:id/approve",
     { preHandler: app.requireRole({ allow: ["admin"] }) },
     async (request, reply) => {
@@ -69,7 +90,10 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: "O laudo precisa ter a extração concluída antes da aprovação." });
       }
 
-      return result;
+      return {
+        ...result,
+        message: "Ingestao aprovada. O PDF ainda precisa ser vinculado a um registro editorial, receber creditCost e ser publicado para ficar disponivel aos clientes."
+      };
     }
   );
 }

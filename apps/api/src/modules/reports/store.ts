@@ -99,18 +99,22 @@ export async function hydrateImportedReports() {
     size_bytes: number;
     extracted_text: string | null;
     approval_status: string;
+    commercial_report_id: string;
     created_at: string;
     updated_at: string;
-  }>(`SELECT id, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
-      FROM raw_laud_documents WHERE approval_status = 'approved' AND extraction_status = 'done'`);
+  }>(`SELECT id, commercial_report_id, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
+      FROM raw_laud_documents
+      WHERE approval_status = 'approved'
+        AND commercial_report_id IS NOT NULL
+        AND extraction_status = 'done'`);
 
   for (const row of result.rows) {
     const filename = row.original_filename.replace(/\.pdf$/iu, "");
     const title = filename.replace(/[_-]+/gu, " ").trim() || `Laudo ${row.id.slice(0, 8)}`;
     const excerpt = row.extracted_text?.replace(/\s+/gu, " ").trim() ?? "Laudo importado da base documental.";
     const nowValue = row.updated_at ?? row.created_at;
-    reports.set(row.id, {
-      id: row.id,
+    reports.set(row.commercial_report_id, {
+      id: row.commercial_report_id,
       title,
       jobTitle: "Não informado",
       cboCode: "Não informado",
@@ -125,18 +129,17 @@ export async function hydrateImportedReports() {
       technicalSummary: excerpt.slice(0, 2000),
       conclusionText: excerpt.slice(-2000),
       harmfulAgentIds: [],
-      status: "published",
+      status: "draft",
       isSensitive: false,
       hasPersonalData: false,
       anonymizationStatus: "sanitized",
       createdBy: "importer",
-      reviewedBy: "admin",
-      publishedAt: nowValue,
+      reviewedBy: null,
+      publishedAt: null,
       archivedAt: null,
-      reviewNote: "Importado e aprovado pelo administrador.",
+      reviewNote: "PDF importado e vinculado; cadastro editorial e publicação ainda pendentes.",
       qualityScore: null,
       qualityNotes: null,
-      creditCost: 1,
       file: {
         uploaded: true,
         malwareScanStatus: "clean",

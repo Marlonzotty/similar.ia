@@ -63,7 +63,14 @@ test("canTransitionReport blocks publish when anonymization is pending", () => {
 });
 
 test("canTransitionReport allows publish when report is eligible", () => {
-  const result = canTransitionReport(buildBaseReport(), "publish", "admin");
+  const result = canTransitionReport({ ...buildBaseReport(), creditCost: 2 }, "publish", "admin");
 
   assert.deepEqual(result, { ok: true });
+});
+
+test("canTransitionReport blocks publish when credit cost is missing", () => {
+  const result = canTransitionReport(buildBaseReport(), "publish", "admin");
+
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /credit cost/i);
 });
