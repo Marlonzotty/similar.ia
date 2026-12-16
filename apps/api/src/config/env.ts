@@ -18,6 +18,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3333),
   CORS_ORIGIN: z.string().min(1).default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(1).default("change-me"),
+  LEGACY_PASSWORD_SALT: z.string().optional(),
   DATABASE_URL: z.string().min(1).default("postgres://user:password@localhost:5432/similiaria"),
   DATABASE_SSL: z
     .union([z.literal("true"), z.literal("false")])
@@ -64,4 +65,8 @@ export const env = {
 };
 if (env.NODE_ENV === "production" && env.crmEnabled && env.CRM_STORE !== "database") {
   throw new Error("Production CRM requires CRM_STORE=database.");
+}
+
+if (env.NODE_ENV === "production" && env.SESSION_SECRET.trim().length < 32) {
+  throw new Error("Set a non-default SESSION_SECRET of at least 32 characters before production startup.");
 }
