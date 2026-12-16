@@ -103,7 +103,7 @@ export function createApp() {
   app.register(registerAuditRoutes);
   app.register(registerIngestionRoutes);
   app.register(registerCreditRoutes);
-  app.register(registerCrmRoutes);
+  if (env.crmEnabled) app.register(registerCrmRoutes);
 
   return app;
 }
