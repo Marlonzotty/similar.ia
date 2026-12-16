@@ -1,6 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { BookOpenTextIcon } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { BriefcaseIcon } from "@phosphor-icons/react/dist/csr/Briefcase";
+import { CalendarDotsIcon } from "@phosphor-icons/react/dist/csr/CalendarDots";
+import { ChatCircleDotsIcon } from "@phosphor-icons/react/dist/csr/ChatCircleDots";
+import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
+import { FunnelSimpleIcon } from "@phosphor-icons/react/dist/csr/FunnelSimple";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
+import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
 import { getStoredSessionToken } from "../../lib/auth";
@@ -32,6 +45,19 @@ type SectionConfig = {
   tableFields: string[];
   fields: FieldConfig[];
 };
+
+const sectionIcons = {
+  leads: FunnelSimpleIcon,
+  clients: UsersIcon,
+  processes: BriefcaseIcon,
+  documents: FileTextIcon,
+  "message-templates": ChatCircleDotsIcon,
+  "social-posts": CalendarDotsIcon,
+  prompts: SparkleIcon,
+  playbook: BookOpenTextIcon
+} satisfies Record<CrmSection, typeof FileTextIcon>;
+
+const rowActionClass = "inline-flex items-center gap-2 text-left underline underline-offset-2 disabled:opacity-50";
 
 const followUpLabels: Record<string, string> = {
   follow_up_1: "Follow up 1",
@@ -378,21 +404,24 @@ export function CrmScreen() {
       title="CRM do escritório"
     >
       <nav aria-label="Seções do CRM" className="flex flex-wrap gap-2">
-        {sectionConfigs.map((config) => (
-          <button
+        {sectionConfigs.map((config) => {
+          const Icon = sectionIcons[config.section];
+          return <button
             key={config.section}
             className={
               config.section === activeSection.section
-                ? "rounded-full bg-bordeaux px-4 py-1.5 text-sm font-semibold text-white"
-                : "rounded-full border border-border-muted bg-surface-warm/60 px-4 py-1.5 text-sm font-semibold text-bordeaux hover:bg-surface-warm"
+                ? "inline-flex min-h-10 items-center gap-2 rounded-full bg-bordeaux px-3 py-2 text-sm font-semibold text-white"
+                : "inline-flex min-h-10 items-center gap-2 rounded-full border border-border-muted bg-surface-warm/60 px-3 py-2 text-sm font-semibold text-bordeaux hover:bg-surface-warm"
             }
             onClick={() => openSection(config.section)}
             type="button"
             disabled={fileBusy || saving}
+            aria-pressed={config.section === activeSection.section}
           >
+            <Icon aria-hidden="true" size={18} weight="regular" className="shrink-0" />
             {config.label}
-          </button>
-        ))}
+          </button>;
+        })}
       </nav>
 
       <p className="mt-4 text-sm leading-6 text-ink-charcoal/80">{activeSection.description}</p>
@@ -422,7 +451,7 @@ export function CrmScreen() {
               <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
               {field.type === "textarea" ? (
                 <textarea
-                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   placeholder={field.placeholder}
                   rows={3}
@@ -431,7 +460,7 @@ export function CrmScreen() {
               ) : field.type === "select" ? (
                 <select
                   aria-label={field.label}
-                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   value={formValues[field.name] ?? ""}
                 >
@@ -444,7 +473,7 @@ export function CrmScreen() {
                 </select>
               ) : (
                 <input
-                  className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
                   min={field.type === "number" ? 0 : undefined}
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   placeholder={field.placeholder}
@@ -457,10 +486,11 @@ export function CrmScreen() {
           ))}
           <div className="md:col-span-2">
             <button
-              className="rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
               disabled={saving}
               type="submit"
             >
+              {editingId ? <PencilSimpleIcon aria-hidden="true" size={18} /> : <PlusIcon aria-hidden="true" size={18} />}
               {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Adicionar"}
             </button>
             {editingId && <button type="button" disabled={saving} className="ml-3 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar edição</button>}
@@ -480,30 +510,33 @@ export function CrmScreen() {
             Nenhum registro por aqui ainda. {canWrite ? "Use o formulário acima para começar." : ""}
           </p>
         ) : (
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-border-muted text-xs uppercase tracking-[0.16em] text-ink-charcoal/60">
+          <table role="table" className="block w-full text-left text-sm md:table md:min-w-[640px]">
+            <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
+              <tr role="row" className="border-b border-border-muted text-xs uppercase tracking-[0.16em] text-ink-charcoal/60">
                 {activeSection.tableFields.map((field) => (
-                  <th key={field} className="px-4 py-3 font-semibold">
+                  <th role="columnheader" key={field} className="px-4 py-3 font-semibold">
                     {fieldLabels[field] ?? field}
                   </th>
                 ))}
-                {canWrite && <th className="px-4 py-3 font-semibold">Ações</th>}
+                {canWrite && <th role="columnheader" className="px-4 py-3 font-semibold">Ações</th>}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className="block md:table-row-group">
               {items.map((item) => (
-                <tr key={item.id} className="border-b border-border-muted/60 align-top last:border-0">
+                <tr role="row" key={item.id} className="block border-b border-border-muted/60 py-2 align-top last:border-0 md:table-row md:py-0">
                   {activeSection.tableFields.map((field) => (
-                    <td key={field} className="px-4 py-3">
+                    <td role="cell" key={field} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 break-words px-4 py-2 md:table-cell md:py-3">
+                      <span aria-hidden="true" className="w-24 shrink-0 text-xs font-semibold text-ink-charcoal/70 md:hidden">{fieldLabels[field] ?? field}</span>
+                      <div className="min-w-0 break-words">
                       {field === "attachment" ? (
                         <div className="grid gap-2">
                           {item.hasFile ? (
-                            <button type="button" disabled={fileBusy} className="text-left font-semibold text-bordeaux underline" onClick={() => void handleFile(item)}>Baixar arquivo</button>
+                            <button type="button" disabled={fileBusy} className={`${rowActionClass} font-semibold text-bordeaux`} onClick={() => void handleFile(item)}><DownloadSimpleIcon aria-hidden="true" size={17} />Baixar arquivo</button>
                           ) : (
-                            <label className="grid gap-1 text-sm">
+                            <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-border-muted px-3 py-1.5 text-sm font-semibold text-bordeaux focus-within:ring-2 focus-within:ring-bordeaux">
+                              <PaperclipIcon aria-hidden="true" size={17} />
                               <span>Anexar arquivo</span>
-                              <input type="file" disabled={fileBusy} accept={CRM_DOCUMENT_ACCEPT}
+                              <input className="sr-only" type="file" disabled={fileBusy} accept={CRM_DOCUMENT_ACCEPT}
                                 onChange={(event) => {
                                   const file = event.currentTarget.files?.[0];
                                   event.currentTarget.value = "";
@@ -513,18 +546,19 @@ export function CrmScreen() {
                           )}
                         </div>
                       ) : formatCell(field, item[field])}
+                      </div>
                     </td>
                   ))}
                   {canWrite && (
-                    <td className="px-4 py-3">
+                    <td role="cell" className="block px-4 py-2 md:table-cell md:py-3">
                       <div className="grid gap-2 text-bordeaux">
-                        <button type="button" disabled={saving || fileBusy} onClick={() => editItem(item)} className="text-left underline">Editar</button>
-                        {activeSection.section === "leads" && <button type="button" className="text-left underline" onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}>Preparar cadastro do cliente</button>}
+                        <button type="button" disabled={saving || fileBusy} onClick={() => editItem(item)} className={rowActionClass}><PencilSimpleIcon aria-hidden="true" size={17} />Editar</button>
+                        {activeSection.section === "leads" && <button type="button" className={rowActionClass} onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar cadastro do cliente</button>}
                         {activeSection.section === "clients" && <>
-                          <button type="button" className="text-left underline" onClick={() => handoff("processes", { clientName: String(item.name) })}>Preparar processo</button>
-                          <button type="button" className="text-left underline" onClick={() => handoff("documents", { clientName: String(item.name) })}>Preparar documento</button>
+                          <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>
+                          <button type="button" className={rowActionClass} onClick={() => handoff("documents", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar documento</button>
                         </>}
-                        {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className="text-left underline" onClick={() => handoff("playbook")}>Consultar pós-venda no playbook</button>}
+                        {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className={rowActionClass} onClick={() => handoff("playbook")}><ArrowRightIcon aria-hidden="true" size={17} />Consultar pós-venda no playbook</button>}
                       </div>
                     </td>
                   )}
