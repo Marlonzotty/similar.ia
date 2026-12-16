@@ -318,6 +318,7 @@ export type CrmProcess = {
 export type CrmClientDocument = {
   id: string;
   clientName: string;
+  clientId: string | null;
   title: string;
   fileUrl: string;
   notes: string;
