@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
-import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import { getStoredSessionToken } from "../../lib/auth";
 import {
+  CRM_DOCUMENT_ACCEPT,
   createCrmItem,
+  downloadCrmDocumentFile,
+  uploadCrmDocumentFile,
+  updateCrmItem,
   listCrmItems,
   type CrmItem,
   type CrmSection
@@ -148,11 +152,10 @@ const sectionConfigs: SectionConfig[] = [
     section: "documents",
     label: "Documentos",
     description: "Documentos guardados de cada cliente, com observações para achar rápido quando precisar.",
-    tableFields: ["clientName", "title", "fileUrl"],
+    tableFields: ["clientName", "title", "attachment"],
     fields: [
       { name: "clientName", label: "Nome do cliente", type: "text" },
       { name: "title", label: "Documento", type: "text", placeholder: "Ex.: Procuração assinada" },
-      { name: "fileUrl", label: "Link do arquivo", type: "text", placeholder: "https://..." },
       { name: "notes", label: "Observação", type: "textarea" }
     ]
   },
@@ -199,7 +202,7 @@ const sectionConfigs: SectionConfig[] = [
   },
   {
     section: "playbook",
-    label: "Escritório inteligente",
+    label: "Escritório Inteligente",
     description:
       "Orientações do que acontece dentro do escritório com o cliente, do primeiro contato ao pós venda.",
     tableFields: ["stage", "title", "guidance"],
@@ -246,9 +249,10 @@ export function CrmScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [userRole, setUserRole] = useState<string>("guest");
+  const [canWrite, setCanWrite] = useState(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const canWrite = userRole === "admin" || userRole === "reviewer";
 
   const loadItems = useCallback(async (section: SectionConfig) => {
     const token = getStoredSessionToken();
@@ -266,17 +270,15 @@ export function CrmScreen() {
   }, []);
 
   useEffect(() => {
-    setUserRole(getStoredSessionUser()?.role ?? "guest");
+    setCanWrite(Boolean(getStoredSessionToken()));
   }, []);
 
   useEffect(() => {
-    setFormValues({});
-    setFeedback(null);
     void loadItems(activeSection);
   }, [activeSection, loadItems]);
 
   const fieldLabels = useMemo(() => {
-    const labels: Record<string, string> = {};
+    const labels: Record<string, string> = { attachment: "Arquivo" };
     for (const field of activeSection.fields) {
       labels[field.name] = field.label;
     }
@@ -293,21 +295,79 @@ export function CrmScreen() {
     const body: Record<string, unknown> = {};
     for (const field of activeSection.fields) {
       const raw = (formValues[field.name] ?? "").trim();
-      if (raw === "") {
+      if (raw === "" && !editingId) continue;
+      if (raw === "" && field.type === "select") continue;
+      if (raw === "" && (field.type === "number" || field.type === "date")) {
+        body[field.name] = null;
         continue;
       }
       body[field.name] = field.type === "number" ? Number(raw) : raw;
     }
 
     try {
-      await createCrmItem(activeSection.section, body, token);
-      setFeedback("Registro criado com sucesso.");
+      if (editingId) await updateCrmItem(activeSection.section, editingId, body, token);
+      else await createCrmItem(activeSection.section, body, token);
+      setFeedback(editingId ? "Alterações salvas." : "Registro criado com sucesso.");
+      setEditingId(null);
       setFormValues({});
       await loadItems(activeSection);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Não foi possível salvar.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openSection(section: CrmSection, initial: Record<string, string> = {}) {
+    const next = sectionConfigs.find((entry) => entry.section === section);
+    if (!next) return;
+    if (next !== activeSection) {
+      setItems([]);
+      setLoading(true);
+    }
+    setActiveSection(next);
+    setEditingId(null);
+    setFormValues(initial);
+    setFeedback(null);
+    setError(null);
+  }
+
+  function editItem(item: CrmItem) {
+    setEditingId(item.id);
+    setFormValues(Object.fromEntries(activeSection.fields.map(({ name }) => [name, String(item[name] ?? "")])));
+    setFeedback(null);
+    setError(null);
+    document.getElementById("crm-entry-heading")?.scrollIntoView({ block: "center" });
+  }
+
+  function handoff(section: CrmSection, initial: Record<string, string> = {}) {
+    openSection(section, initial);
+    document.getElementById("crm-entry-heading")?.scrollIntoView({ block: "center" });
+  }
+
+  async function handleFile(item: CrmItem, file?: File) {
+    setFileBusy(true);
+    setFeedback(null);
+    setError(null);
+    try {
+      const token = getStoredSessionToken();
+      if (file) {
+        await uploadCrmDocumentFile(item.id, file, token);
+        await loadItems(activeSection);
+        setFeedback("Arquivo anexado.");
+      } else {
+        const { blob, filename } = await downloadCrmDocumentFile(item.id, token);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 15000);
+      }
+    } catch (fileError) {
+      setError(fileError instanceof Error ? fileError.message : "Não foi possível acessar o arquivo.");
+    } finally {
+      setFileBusy(false);
     }
   }
 
@@ -326,8 +386,9 @@ export function CrmScreen() {
                 ? "rounded-full bg-bordeaux px-4 py-1.5 text-sm font-semibold text-white"
                 : "rounded-full border border-border-muted bg-surface-warm/60 px-4 py-1.5 text-sm font-semibold text-bordeaux hover:bg-surface-warm"
             }
-            onClick={() => setActiveSection(config)}
+            onClick={() => openSection(config.section)}
             type="button"
+            disabled={fileBusy || saving}
           >
             {config.label}
           </button>
@@ -352,9 +413,10 @@ export function CrmScreen() {
           className="mt-6 grid gap-3 rounded-[28px] border border-border-muted bg-surface-warm/80 p-5 md:grid-cols-2"
           onSubmit={handleSubmit}
         >
-          <h2 className="font-serif text-lg uppercase tracking-tight text-bordeaux md:col-span-2">
-            Novo registro
+          <h2 id="crm-entry-heading" className="font-serif text-lg uppercase tracking-tight text-bordeaux md:col-span-2">
+            {editingId ? "Editar registro" : "Novo registro"}
           </h2>
+          {activeSection.section === "documents" && <p className="text-sm md:col-span-2">Crie o registro e anexe o arquivo na linha do documento. PDF, PNG, JPG ou DOCX, até 15 MB.</p>}
           {activeSection.fields.map((field) => (
             <label key={field.name} className={field.type === "textarea" ? "grid gap-1 text-sm md:col-span-2" : "grid gap-1 text-sm"}>
               <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
@@ -368,6 +430,7 @@ export function CrmScreen() {
                 />
               ) : field.type === "select" ? (
                 <select
+                  aria-label={field.label}
                   className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   value={formValues[field.name] ?? ""}
@@ -398,13 +461,14 @@ export function CrmScreen() {
               disabled={saving}
               type="submit"
             >
-              {saving ? "Salvando…" : "Adicionar"}
+              {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Adicionar"}
             </button>
+            {editingId && <button type="button" disabled={saving} className="ml-3 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar edição</button>}
           </div>
         </form>
       ) : (
         <p className="mt-6 rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3 text-sm text-ink-charcoal/70">
-          Seu perfil é de cliente: você pode consultar o CRM, mas só a equipe do escritório cria e edita registros.
+          Entre na sua conta para acessar seu CRM.
         </p>
       )}
 
@@ -424,6 +488,7 @@ export function CrmScreen() {
                     {fieldLabels[field] ?? field}
                   </th>
                 ))}
+                {canWrite && <th className="px-4 py-3 font-semibold">Ações</th>}
               </tr>
             </thead>
             <tbody>
@@ -431,9 +496,38 @@ export function CrmScreen() {
                 <tr key={item.id} className="border-b border-border-muted/60 align-top last:border-0">
                   {activeSection.tableFields.map((field) => (
                     <td key={field} className="px-4 py-3">
-                      {formatCell(field, item[field])}
+                      {field === "attachment" ? (
+                        <div className="grid gap-2">
+                          {item.hasFile ? (
+                            <button type="button" disabled={fileBusy} className="text-left font-semibold text-bordeaux underline" onClick={() => void handleFile(item)}>Baixar arquivo</button>
+                          ) : (
+                            <label className="grid gap-1 text-sm">
+                              <span>Anexar arquivo</span>
+                              <input type="file" disabled={fileBusy} accept={CRM_DOCUMENT_ACCEPT}
+                                onChange={(event) => {
+                                  const file = event.currentTarget.files?.[0];
+                                  event.currentTarget.value = "";
+                                  if (file) void handleFile(item, file);
+                                }} />
+                            </label>
+                          )}
+                        </div>
+                      ) : formatCell(field, item[field])}
                     </td>
                   ))}
+                  {canWrite && (
+                    <td className="px-4 py-3">
+                      <div className="grid gap-2 text-bordeaux">
+                        <button type="button" disabled={saving || fileBusy} onClick={() => editItem(item)} className="text-left underline">Editar</button>
+                        {activeSection.section === "leads" && <button type="button" className="text-left underline" onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}>Preparar cadastro do cliente</button>}
+                        {activeSection.section === "clients" && <>
+                          <button type="button" className="text-left underline" onClick={() => handoff("processes", { clientName: String(item.name) })}>Preparar processo</button>
+                          <button type="button" className="text-left underline" onClick={() => handoff("documents", { clientName: String(item.name) })}>Preparar documento</button>
+                        </>}
+                        {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className="text-left underline" onClick={() => handoff("playbook")}>Consultar pós-venda no playbook</button>}
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
