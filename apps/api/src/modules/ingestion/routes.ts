@@ -13,7 +13,7 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
 
   app.get(
     "/api/v1/admin/raw-reports",
-    { preHandler: app.requireRole({ allow: ["admin", "reviewer", "client"] }) },
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
     async (request) => {
       const query = z
         .object({
@@ -28,7 +28,7 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
 
   app.get(
     "/api/v1/admin/raw-reports/:id",
-    { preHandler: app.requireRole({ allow: ["admin", "reviewer", "client"] }) },
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
     async (request, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
       const report = await getRawLaudDetail(id);
@@ -41,7 +41,7 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
 
   app.get(
     "/api/v1/admin/raw-reports/:id/file",
-    { preHandler: app.requireRole({ allow: ["admin", "reviewer", "client"] }) },
+    { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
     async (request, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
       const file = await getRawLaudFile(id, request.currentUser!.role);
