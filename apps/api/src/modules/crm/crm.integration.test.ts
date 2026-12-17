@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../../app";
 import { resetTestState } from "../../test/test-helpers";
+import { crmStore } from "./store";
 
 test.beforeEach(() => {
   resetTestState();
@@ -18,8 +19,8 @@ async function login(email: string, password: string) {
   });
 
   assert.equal(loginResponse.statusCode, 200);
-  const token = loginResponse.json().session.token as string;
-  return { app, token };
+  const { user, session } = loginResponse.json() as { user: { id: string }; session: { token: string } };
+  return { app, token: session.token, userId: user.id };
 }
 
 test("usuario cria, lista e atualiza um lead do proprio CRM", async () => {
@@ -215,6 +216,7 @@ test("documentos: upload e download exigem o dono do registro", async () => {
     payload
   });
   assert.equal(noStorageUpload.statusCode, 503);
+  assert.equal(noStorageUpload.json().message, "Armazenamento de arquivos não configurado");
 
   const pendingDownload = await ownerAgain.app.inject({
     method: "GET",
@@ -222,6 +224,16 @@ test("documentos: upload e download exigem o dono do registro", async () => {
     headers: ownerAgainAuth
   });
   assert.equal(pendingDownload.statusCode, 410);
+
+  // Simulate an existing attachment while the explicit CRM bucket is unavailable.
+  assert.ok(await crmStore.attachDocument(ownerAgain.userId, documentId, "r2://test-crm/attachment.pdf"));
+  const noStorageDownload = await ownerAgain.app.inject({
+    method: "GET",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: ownerAgainAuth
+  });
+  assert.equal(noStorageDownload.statusCode, 503);
+  assert.equal(noStorageDownload.json().message, "Armazenamento de arquivos não configurado");
 
   await ownerAgain.app.close();
 });

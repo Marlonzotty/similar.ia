@@ -32,13 +32,23 @@ export async function getPdfStream(path: string) {
 // Dedicated CRM bucket and credentials. Never reuse the laudos configuration.
 const crmEndpoint = process.env.CRM_STORAGE_ENDPOINT;
 const crmBucket = process.env.CRM_STORAGE_BUCKET;
-const crmClient = crmEndpoint && crmBucket && process.env.CRM_STORAGE_ACCESS_KEY && process.env.CRM_STORAGE_SECRET_KEY
+const crmAccessKey = process.env.CRM_STORAGE_ACCESS_KEY;
+const crmSecretKey = process.env.CRM_STORAGE_SECRET_KEY;
+const crmClient = crmEndpoint && crmBucket && crmAccessKey && crmSecretKey
   ? new S3Client({
       region: "auto",
       endpoint: crmEndpoint,
-      credentials: { accessKeyId: process.env.CRM_STORAGE_ACCESS_KEY, secretAccessKey: process.env.CRM_STORAGE_SECRET_KEY }
+      credentials: { accessKeyId: crmAccessKey, secretAccessKey: crmSecretKey }
     })
   : null;
+
+// With no CRM storage settings, attachment routes fail closed while the CRM can boot.
+// A partial configuration is an error, rather than silently disabling uploads.
+export function verifyOptionalCrmStorageConfig() {
+  if ([crmEndpoint, crmBucket, crmAccessKey, crmSecretKey].some(Boolean)) {
+    verifyCrmStorageConfig();
+  }
+}
 
 export function verifyCrmStorageConfig() {
   if (!crmClient || !crmBucket) throw new Error("CRM object storage is not configured");
