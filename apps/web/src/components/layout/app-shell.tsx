@@ -12,7 +12,6 @@ const roleLabels = { admin: "Administração", reviewer: "Revisão", client: "Cl
 type AppShellProps = {
   creditsRemaining?: number;
   title: string;
-  eyebrow?: string;
   description: string;
   children: React.ReactNode;
 };

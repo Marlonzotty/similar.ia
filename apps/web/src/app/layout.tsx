@@ -3,7 +3,7 @@ import "../styles/globals.css";
 
 export const metadata: Metadata = {
   title: "SimilarIA",
-  description: "Pesquisa jurídica de laudos técnicos com curadoria editorial."
+  description: "Pesquisa de laudos técnicos e escritório virtual para advocacia."
 };
 
 type RootLayoutProps = {

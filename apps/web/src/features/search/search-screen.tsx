@@ -123,15 +123,15 @@ function ResultCard({ item, showCreditCost }: { item: SearchResultItem; showCred
     item.metadata.cboCode && `CBO ${item.metadata.cboCode}`,
     item.metadata.cnaeCode && `CNAE ${item.metadata.cnaeCode}`,
     ...item.metadata.harmfulAgentIds.map((id) => labelFor(harmfulAgentLabels, id))
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(", ");
   return (
     <article className="border-b border-border-muted bg-white px-4 py-5 sm:px-6 last:border-b-0">
       <div className="flex flex-wrap gap-2">
-        <span className="rounded-full bg-bordeaux px-3 py-1 text-xs font-semibold text-surface-cream">
+        <span className="rounded-md border border-border-muted px-2 py-1 text-xs font-semibold text-bordeaux">
           {labelFor(documentTypeLabels, item.metadata.documentType)}
         </span>
-        {locationDate ? <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-semibold text-bordeaux">{locationDate}</span> : null}
-        <span className="rounded-full bg-surface-warm px-3 py-1 text-xs font-semibold text-bordeaux">
+        {locationDate ? <span className="self-center text-xs text-ink-charcoal/80">{locationDate}</span> : null}
+        <span className="rounded-md bg-surface-warm px-2 py-1 text-xs font-medium text-bordeaux">
           {labelFor(thesisLabels, item.metadata.thesisType)}
         </span>
       </div>

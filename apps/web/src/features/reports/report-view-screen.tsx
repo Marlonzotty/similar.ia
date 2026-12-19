@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
-import { getStoredSessionToken, getStoredSessionUser, updateStoredSessionCredits } from "../../lib/auth";
+import { getStoredSessionToken, updateStoredSessionCredits } from "../../lib/auth";
+import { useSessionUser } from "../../lib/use-session-user";
 import { downloadReportPdf, generateLegalTopics, getReportDetail, type ReportDetailResponse } from "../../lib/api-client";
 import type { LegalTopicsResponse } from "@similiaria/domain";
 
@@ -45,7 +46,7 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const storedUser = getStoredSessionUser();
+  const storedUser = useSessionUser();
 
   useEffect(() => {
     const token = getStoredSessionToken();
@@ -131,7 +132,7 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
       description={external
         ? "Ficha com metadados da referência. O documento original não está hospedado na SimilarIA."
         : "Confira os dados, a fonte e a conclusão técnica do laudo."}
-      eyebrow={external ? "Referência externa" : "Detalhe do laudo"}
+
       title={report?.title ?? (loading ? "Carregando laudo" : "Laudo indisponível")}
     >
       {loading ? (
@@ -160,85 +161,64 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
       ) : null}
       {report && !external ? (
         <div className="space-y-6">
-          <section className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="min-w-0 break-words border border-border-muted bg-white p-5 sm:p-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Enquadramento</p>
-              <h2 className="mt-3 font-serif text-3xl text-ink-charcoal">{report.jobTitle}</h2>
-              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-ink-charcoal/70">
-                <span className="rounded-full bg-surface-cream px-3 py-2">Status: {({ published: "Publicado", draft: "Rascunho", in_review: "Em revisão", approved: "Aprovado", rejected: "Rejeitado", archived: "Arquivado", ingested: "Importado" } as Record<string, string>)[report.status] ?? report.status}</span>
-                <span className="rounded-full bg-surface-cream px-3 py-2">Ano: {report.documentYear}</span>
-                <span className="rounded-full bg-surface-cream px-3 py-2">Estado: {report.stateCode}</span>
-                <span className="rounded-full bg-surface-cream px-3 py-2">Região: {report.regionCode}</span>
-                <span className="rounded-full bg-surface-cream px-3 py-2">Documento: {report.documentType}</span>
-                <span className="rounded-full bg-surface-cream px-3 py-2">Tese: {report.thesisType}</span>
-                <span className="rounded-full bg-accent-gold/20 px-3 py-2 text-bordeaux">Custo desta leitura: {report.creditCost ?? 1} crédito(s)</span>
-              </div>
-              <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl border border-border-muted bg-surface-warm/70 p-4">
-                  <dt className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">CBO</dt>
-                  <dd className="mt-2 text-sm text-ink-charcoal/80">{report.cboCode}</dd>
-                </div>
-                <div className="rounded-2xl border border-border-muted bg-surface-warm/70 p-4">
-                  <dt className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">CNAE</dt>
-                  <dd className="mt-2 text-sm text-ink-charcoal/80">{report.cnaeCode}</dd>
-                </div>
-                <div className="rounded-2xl border border-border-muted bg-surface-warm/70 p-4">
-                  <dt className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Fonte</dt>
-                  <dd className="mt-2 text-sm text-ink-charcoal/80">{report.sourceName}</dd>
-                </div>
-                <div className="rounded-2xl border border-border-muted bg-surface-warm/70 p-4">
-                  <dt className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Publicado em</dt>
-                  <dd className="mt-2 text-sm text-ink-charcoal/80">{formatDate(report.publishedAt)}</dd>
-                </div>
+          <section className="grid gap-6 border-b border-border-muted pb-6 lg:grid-cols-[1.45fr_0.55fr] lg:gap-10" aria-label="Ficha e arquivo do laudo">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="font-serif text-2xl text-bordeaux">{report.jobTitle}</h2>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border-muted pt-4 text-sm md:grid-cols-3">
+                {[
+                  ["Status", ({ published: "Publicado", draft: "Rascunho", pending_review: "Em revisão", in_review: "Em revisão", approved: "Aprovado", rejected: "Rejeitado", archived: "Arquivado", ingested: "Importado" } as Record<string, string>)[report.status] ?? report.status],
+                  ["Ano", report.documentYear], ["Estado", report.stateCode], ["Região", report.regionCode],
+                  ["Documento", report.documentType], ["Tese", report.thesisType], ["CBO", report.cboCode],
+                  ["CNAE", report.cnaeCode], ["Fonte", report.sourceName], ["Publicado em", formatDate(report.publishedAt)],
+                  ["Custo desta leitura", `${report.creditCost ?? 1} ${(report.creditCost ?? 1) === 1 ? "crédito" : "créditos"}`]
+                ].map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="font-medium text-bordeaux">{label}</dt>
+                    <dd className="mt-0.5">{value}</dd>
+                  </div>
+                ))}
               </dl>
             </div>
 
-            <div className="min-w-0 break-words border border-border-muted bg-surface-warm p-5 sm:p-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Arquivo e sessão</p>
-              <div className="mt-4 space-y-4">
-                <div className="rounded-2xl border border-border-muted bg-white p-4">
-                  <p className="text-sm font-semibold text-bordeaux">PDF controlado</p>
-                  <p className="mt-2 text-sm text-ink-charcoal/75">
-                    {report.file.uploaded
-                      ? `${report.file.originalFilename ?? "PDF sem nome"} ${report.file.sizeBytes ? `- ${Math.round(report.file.sizeBytes / 1024)} KB` : ""}`
-                      : "Nenhum PDF disponível para este laudo."}
-                  </p>
-                  <button
-                    className="mt-4 rounded-full bg-bordeaux px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-bordeaux/60"
-                    disabled={downloading || !report.file.uploaded}
-                    onClick={() => void handleDownload()}
-                    type="button"
-                  >
-                    {downloading ? "Baixando..." : "Baixar PDF"}
-                  </button>
-                </div>
-                <div className="rounded-2xl border border-border-muted bg-white p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Sessão atual</p>
-                  <p className="mt-2 text-sm font-semibold text-ink-charcoal">{storedUser?.email ?? "Não autenticado"}</p>
-                  <p className="mt-1 text-xs uppercase tracking-[0.16em] text-bordeaux-soft">{storedUser ? { client: "Cliente", reviewer: "Revisão", admin: "Administração" }[storedUser.role] : "Visitante"}</p>
-                </div>
-              </div>
-            </div>
+            <section className="min-w-0 border-t border-border-muted pt-4 [overflow-wrap:anywhere] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0" aria-labelledby="report-pdf">
+              <h2 id="report-pdf" className="font-serif text-xl text-bordeaux">Arquivo PDF</h2>
+              <p className="mt-2 text-sm leading-6">
+                {report.file.uploaded
+                  ? `${report.file.originalFilename ?? "PDF sem nome"}${report.file.sizeBytes ? ` (${Math.round(report.file.sizeBytes / 1024)} KB)` : ""}`
+                  : "Nenhum PDF disponível para este laudo."}
+              </p>
+              <button
+                className="mt-3 min-h-11 rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={downloading || !report.file.uploaded}
+                onClick={() => void handleDownload()}
+                type="button"
+              >
+                {downloading ? "Baixando…" : "Baixar PDF"}
+              </button>
+              <p className="mt-4 border-t border-border-muted pt-3 text-sm"><strong>Sessão:</strong> {storedUser?.email ?? "Não autenticado"}
+                {storedUser && <span className="mt-1 block">{ { client: "Cliente", reviewer: "Revisão", admin: "Administração" }[storedUser.role]}</span>}
+              </p>
+            </section>
           </section>
 
-          <section className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-            <article className="min-w-0 break-words border border-border-muted bg-white p-5 sm:p-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Atividade real</p>
+          <section className="grid gap-6 border-b border-border-muted pb-6 lg:grid-cols-[1.25fr_0.75fr] lg:gap-10" aria-label="Conteúdo do laudo">
+            <article className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="font-serif text-xl text-bordeaux">Atividade descrita</h2>
               <p className="mt-3 text-sm leading-7 text-ink-charcoal/80">{report.workActivity}</p>
 
-              <p className="mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Resumo técnico</p>
+              <h3 className="mt-5 text-sm font-semibold text-bordeaux">Resumo técnico</h3>
               <p className="mt-3 text-sm leading-7 text-ink-charcoal/80">{report.technicalSummary}</p>
 
-              <p className="mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Conclusão técnica</p>
+              <h3 className="mt-5 text-sm font-semibold text-bordeaux">Conclusão técnica</h3>
               <p className="mt-3 text-sm leading-7 text-ink-charcoal/80">{report.conclusionText}</p>
             </article>
 
-            <article className="min-w-0 break-words border border-border-muted bg-white p-5 sm:p-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Agentes nocivos</p>
+            <article className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="font-serif text-xl text-bordeaux">Agentes nocivos</h2>
               <div className="mt-3 flex flex-wrap gap-2">
                 {report.harmfulAgentIds.length ? (
                   report.harmfulAgentIds.map((agentId) => (
-                    <span key={agentId} className="rounded-full bg-bordeaux/10 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-bordeaux">
+                    <span key={agentId} className="rounded-md border border-border-muted px-2 py-1 text-xs font-medium text-bordeaux">
                       {harmfulAgentLabels[agentId] ?? agentId}
                     </span>
                   ))
@@ -247,29 +227,30 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
                 )}
               </div>
 
-              <p className="mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Nota editorial</p>
+              <h3 className="mt-5 text-sm font-semibold text-bordeaux">Nota editorial</h3>
               <p className="mt-3 text-sm leading-7 text-ink-charcoal/80">{report.reviewNote ?? "Sem nota editorial publicada."}</p>
 
-              <p className="mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Atualizado em</p>
+              <h3 className="mt-5 text-sm font-semibold text-bordeaux">Atualizado em</h3>
               <p className="mt-3 text-sm leading-7 text-ink-charcoal/80">{formatDate(report.updatedAt)}</p>
             </article>
           </section>
 
-          <section className="min-w-0 break-words border border-border-muted bg-surface-warm p-5 sm:p-6">
+          <section className="min-w-0 [overflow-wrap:anywhere]">
             <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
               <div>
-                <p className="text-sm font-semibold text-bordeaux">Tópicos jurídicos assistivos</p>
+                <h2 className="font-serif text-xl text-bordeaux">Tópicos jurídicos assistivos</h2>
                 <p className="mt-2 text-sm leading-7 text-ink-charcoal/75">
                   O retorno permanece ancorado no laudo selecionado e sempre exige revisão jurídica humana.
                 </p>
                 <textarea
-                  className="mt-4 min-h-28 w-full rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  aria-label="Objetivo para a redação assistida"
+                  className="mt-4 min-h-28 w-full rounded-md border border-border-muted bg-white px-4 py-3 text-sm"
                   onChange={(event) => setObjective(event.target.value)}
                   placeholder="Objetivo para a redação assistida"
                   value={objective}
                 />
                 <button
-                  className="mt-4 rounded-full bg-bordeaux px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-bordeaux/60"
+                  className="mt-4 min-h-11 rounded-md bg-bordeaux px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-bordeaux/60"
                   disabled={generating}
                   onClick={() => void handleGenerateTopics()}
                   type="button"
@@ -277,41 +258,41 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
                   {generating ? "Gerando..." : "Gerar tópicos"}
                 </button>
                 {message ? (
-                  <p className="mt-4 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm text-ink-charcoal/80">{message}</p>
+                  <p role="status" className="mt-4 border-t border-border-muted pt-3 text-sm text-ink-charcoal/80">{message}</p>
                 ) : null}
               </div>
 
-              <div className="rounded-[24px] border border-border-muted bg-white p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Saída assistiva</p>
+              <div className="min-w-0 border-t border-border-muted pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+                <h3 className="text-sm font-semibold text-bordeaux">Saída assistiva</h3>
                 {topics ? (
                   <div className="mt-4 space-y-5">
                     <div className="flex flex-wrap gap-2">
-                      <span className={`rounded-full px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] ${topics.status === "fallback" ? "bg-danger-wine/10 text-danger-wine" : "bg-success-deep/10 text-success-deep"}`}>
-                        {topics.status}
+                      <span className={`rounded-md px-2.5 py-1 text-xs font-semibold ${topics.status === "fallback" ? "bg-danger-wine/10 text-danger-wine" : "bg-success-deep/10 text-success-deep"}`}>
+                        {topics.status === "fallback" ? "Estrutura inicial" : "Análise concluída"}
                       </span>
                     </div>
                     <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-7 text-ink-charcoal/80">{topics.content}</pre>
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Trechos citados</p>
+                      <h3 className="text-sm font-semibold text-bordeaux">Trechos citados</h3>
                       <ul className="mt-3 space-y-2 text-sm text-ink-charcoal/75">
                         {topics.citations.map((citation, index) => (
-                          <li key={`${citation.field}-${index}`} className="rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3">
+                          <li key={`${citation.field}-${index}`} className="border-t border-border-muted pt-2 [overflow-wrap:anywhere]">
                             <strong className="font-semibold text-bordeaux">{citation.field}</strong>: {citation.excerpt}
                           </li>
                         ))}
                       </ul>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Alertas</p>
+                      <h3 className="text-sm font-semibold text-bordeaux">Alertas</h3>
                       <ul className="mt-3 space-y-2 text-sm text-ink-charcoal/75">
                         {topics.warnings.map((warning) => (
-                          <li key={warning} className="rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3">
+                          <li key={warning} className="border-t border-border-muted pt-2 [overflow-wrap:anywhere]">
                             {warning}
                           </li>
                         ))}
                       </ul>
                     </div>
-                    <p className="rounded-2xl border border-bordeaux/10 bg-bordeaux/5 px-4 py-3 text-sm text-bordeaux">
+                    <p className="border-l-2 border-bordeaux pl-3 text-sm text-bordeaux">
                       {topics.disclaimer}
                     </p>
                   </div>

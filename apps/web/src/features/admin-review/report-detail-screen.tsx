@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
-import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import { getStoredSessionToken } from "../../lib/auth";
+import { useSessionUser } from "../../lib/use-session-user";
 import {
   getAdminReport,
   transitionAdminReport,
@@ -60,7 +61,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
   const [workflowNote, setWorkflowNote] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const storedUser = getStoredSessionUser();
+  const storedUser = useSessionUser();
 
   const canSubmitReview = Boolean(report && (report.status === "draft" || report.status === "needs_complement") && report.file.uploaded);
   const canApprove = report?.status === "pending_review";
@@ -247,67 +248,52 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
 
   return (
     <AppShell
-      description="Edicao completa do laudo, anexo do PDF e acoes de workflow editorial em uma unica tela operacional."
-      eyebrow="Revisao editorial"
+      description="Edite o laudo, anexe o PDF e acompanhe a revisão editorial."
       title={report ? report.title : "Carregando laudo"}
     >
       {loading ? <p className="text-sm text-ink-charcoal/70">Carregando detalhe do laudo...</p> : null}
-      {error ? <p className="rounded-2xl border border-danger-wine/20 bg-danger-wine/10 px-4 py-3 text-sm text-danger-wine">{error}</p> : null}
+      {error ? <p className="rounded-md border border-danger-wine/20 bg-danger-wine/10 px-4 py-3 text-sm text-danger-wine">{error}</p> : null}
 
       {report ? (
         <div className="space-y-6">
-          <section className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
-            <div className="rounded-[28px] border border-border-muted bg-surface-warm/70 p-5">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Status</p>
-                  <p className="mt-2 text-lg font-semibold text-bordeaux">{report.status}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Arquivo</p>
-                  <p className="mt-2 text-sm text-ink-charcoal/75">
-                    {report.file.uploaded ? report.file.originalFilename : "Nenhum PDF anexado"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Revisado por</p>
-                  <p className="mt-2 text-sm text-ink-charcoal/75">{report.reviewedBy ?? "Ainda sem revisor"}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Publicacao</p>
-                  <p className="mt-2 text-sm text-ink-charcoal/75">{report.publishedAt ?? "Nao publicado"}</p>
-                </div>
-              </div>
-            </div>
-            <div className="rounded-[28px] border border-border-muted bg-white p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-bordeaux-soft">Sessao atual</p>
-              <p className="mt-2 text-sm font-semibold text-ink-charcoal">{storedUser?.email ?? "Nao autenticado"}</p>
-              <p className="mt-1 text-xs uppercase tracking-[0.16em] text-bordeaux-soft">{storedUser?.role ?? "guest"}</p>
-            </div>
+          <section className="space-y-4 border-b border-border-muted pb-5 [overflow-wrap:anywhere]" aria-label="Situação editorial">
+            <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+              <div><dt className="font-semibold text-bordeaux">Status</dt><dd className="mt-1">{
+                ({ draft: "Rascunho", pending_review: "Em revisão", needs_complement: "A complementar",
+                  approved: "Aprovado", rejected: "Rejeitado", published: "Publicado", archived: "Arquivado" } as Record<string, string>)[report.status] ?? report.status
+              }</dd></div>
+              <div><dt className="font-semibold text-bordeaux">Arquivo</dt><dd className="mt-1">{report.file.uploaded ? report.file.originalFilename : "Nenhum PDF anexado"}</dd></div>
+              <div><dt className="font-semibold text-bordeaux">Revisado por</dt><dd className="mt-1">{report.reviewedBy ?? "Ainda sem revisor"}</dd></div>
+              <div><dt className="font-semibold text-bordeaux">Publicação</dt><dd className="mt-1">{report.publishedAt ?? "Não publicado"}</dd></div>
+            </dl>
+            <p className="text-sm"><strong>Sessão:</strong> {storedUser?.email ?? "Não autenticado"}
+              {storedUser && <> ({ { client: "Cliente", reviewer: "Revisão", admin: "Administração" }[storedUser.role]})</>}
+            </p>
           </section>
 
           <AdminReportForm
-            helperText="Salve metadados antes de enviar para revisao. O backend continua validando transicoes e regras de LGPD."
+            helperText="Salve as alterações antes de enviar o laudo para revisão."
             initialValues={toFormValues(report)}
             onSubmit={handleSave}
-            submitLabel="Salvar alteracoes"
+            submitLabel="Salvar alterações"
           />
 
-          <section className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
-            <div className="rounded-[28px] border border-border-muted bg-white p-5">
-              <p className="text-sm font-semibold text-bordeaux">Upload de PDF</p>
+          <section className="grid gap-6 border-t border-border-muted pt-5 lg:grid-cols-[0.8fr_1.2fr] lg:gap-10">
+            <div className="min-w-0">
+              <h2 className="font-serif text-xl text-bordeaux">Anexar PDF</h2>
               <p className="mt-2 text-sm leading-7 text-ink-charcoal/75">
                 Anexe o PDF revisado para o laudo. A publicação exige verificação de segurança e anonimização.
               </p>
               <div className="mt-4 space-y-3">
                 <input
+                  aria-label="Selecionar PDF"
                   accept="application/pdf"
                   className="block w-full text-sm"
                   onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
                   type="file"
                 />
                 <button
-                  className="rounded-full bg-bordeaux px-5 py-3 text-sm font-semibold text-white"
+                  className="min-h-11 rounded-md bg-bordeaux px-5 py-3 text-sm font-semibold text-white"
                   disabled={busyAction === "upload"}
                   onClick={handleFileUpload}
                   type="button"
@@ -317,32 +303,33 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
               </div>
             </div>
 
-            <div className="rounded-[28px] border border-border-muted bg-surface-warm/70 p-5">
-              <p className="text-sm font-semibold text-bordeaux">Workflow editorial</p>
+            <div className="min-w-0 border-t border-border-muted pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+              <h2 className="font-serif text-xl text-bordeaux">Revisão editorial</h2>
               <p className="mt-2 text-sm leading-7 text-ink-charcoal/75">
-                O reviewer pode revisar, aprovar, rejeitar ou solicitar complementacao. Publicacao permanece restrita ao admin.
+                Revisores podem aprovar, rejeitar ou pedir complementação. Somente administradores podem publicar.
               </p>
               <textarea
-                className="mt-4 min-h-24 w-full rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                className="mt-4 min-h-24 w-full rounded-md border border-border-muted bg-white px-4 py-3 text-sm"
                 onChange={(event) => setWorkflowNote(event.target.value)}
-                placeholder="Nota editorial ou motivo da decisao"
+                aria-label="Nota editorial ou motivo da decisão"
+                placeholder="Nota editorial ou motivo da decisão"
                 value={workflowNote}
               />
               <div className="mt-4 flex flex-wrap gap-3">
-                <button className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "submit-review" || !canSubmitReview} onClick={() => handleTransition("submit-review")} type="button">
-                  Enviar para revisao
+                <button className="min-h-11 rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "submit-review" || !canSubmitReview} onClick={() => handleTransition("submit-review")} type="button">
+                  Enviar para revisão
                 </button>
-                <button className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "approve" || !canApprove} onClick={() => handleTransition("approve")} type="button">
+                <button className="min-h-11 rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "approve" || !canApprove} onClick={() => handleTransition("approve")} type="button">
                   Aprovar
                 </button>
-                <button className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "request-complement" || !canRequestComplement} onClick={() => handleTransition("request-complement")} type="button">
+                <button className="min-h-11 rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "request-complement" || !canRequestComplement} onClick={() => handleTransition("request-complement")} type="button">
                   Solicitar complemento
                 </button>
-                <button className="rounded-full border border-danger-wine px-4 py-2 text-sm font-semibold text-danger-wine disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "reject" || !canReject} onClick={() => handleTransition("reject")} type="button">
+                <button className="min-h-11 rounded-md border border-danger-wine px-4 py-2 text-sm font-semibold text-danger-wine disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "reject" || !canReject} onClick={() => handleTransition("reject")} type="button">
                   Rejeitar
                 </button>
                 {storedUser?.role === "admin" ? (
-                  <button className="rounded-full bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "publish" || !canPublish} onClick={() => handleTransition("publish")} type="button">
+                  <button className="min-h-11 rounded-md bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45" disabled={busyAction === "publish" || !canPublish} onClick={() => handleTransition("publish")} type="button">
                     Publicar
                   </button>
                 ) : null}
@@ -354,7 +341,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
                 <p className="mt-2 text-xs text-ink-charcoal/65">A publicacao so libera quando o laudo estiver `approved`, anonimizado como `sanitized`, sem flag de sensibilidade e com arquivo `clean`.</p>
               ) : null}
               {workflowMessage ? (
-                <p className="mt-4 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm text-ink-charcoal/80">{workflowMessage}</p>
+                <p className="mt-4 rounded-md border border-border-muted bg-white px-4 py-3 text-sm text-ink-charcoal/80">{workflowMessage}</p>
               ) : null}
             </div>
           </section>
