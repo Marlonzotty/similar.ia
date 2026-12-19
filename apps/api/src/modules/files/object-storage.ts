@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
 const endpoint = process.env.STORAGE_ENDPOINT;
@@ -28,6 +28,43 @@ export async function getPdfStream(path: string) {
   const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: path.slice(bucketPrefix.length) }));
   if (!result.Body) throw new Error("Object storage returned an empty object");
   return result.Body as NodeJS.ReadableStream;
+}
+
+export function verifyEditorialStorageConfig() {
+  if (!client || !bucket || !endpoint) throw new Error("Configure the private laudos storage before enabling editorial persistence.");
+  if (process.env.NODE_ENV === "production" && new URL(endpoint).protocol !== "https:") {
+    throw new Error("Production editorial storage requires HTTPS.");
+  }
+  return { client, bucket };
+}
+
+export async function putEditorialPdf(reportId: string, fileId: string, bytes: Buffer) {
+  const storage = verifyEditorialStorageConfig();
+  const key = `editorial/${reportId}/${fileId}.pdf`;
+  await storage.client.send(new PutObjectCommand({
+    Bucket: storage.bucket, Key: key, Body: bytes, ContentType: "application/pdf",
+    CacheControl: "private, no-store"
+  }));
+  return key;
+}
+
+function validateEditorialKey(reportId: string, fileId: string, key: string) {
+  if (key !== `editorial/${reportId}/${fileId}.pdf`) throw new Error("Unexpected editorial storage reference");
+}
+
+export async function verifyEditorialPdf(reportId: string, fileId: string, key: string, expectedBytes: number | null | undefined) {
+  validateEditorialKey(reportId, fileId, key);
+  const storage = verifyEditorialStorageConfig();
+  const object = await storage.client.send(new HeadObjectCommand({ Bucket: storage.bucket, Key: key }));
+  if (object.ContentLength !== expectedBytes || object.ContentType !== "application/pdf") {
+    throw new Error("Editorial PDF does not match its stored metadata");
+  }
+}
+
+export async function getEditorialPdfStream(reportId: string, fileId: string, key: string) {
+  validateEditorialKey(reportId, fileId, key);
+  const storage = verifyEditorialStorageConfig();
+  return getPdfStream(`r2://${storage.bucket}/${key}`);
 }
 
 // Dedicated CRM bucket and credentials. Never reuse the laudos configuration.

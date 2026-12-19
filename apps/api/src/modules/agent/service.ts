@@ -112,7 +112,7 @@ function buildFallback(report: Report, input: GenerateLegalTopicsInput): LegalTo
   };
 }
 
-function logGeneration(
+async function logGeneration(
   logger: FastifyBaseLogger,
   actor: ReportActor,
   report: Report,
@@ -141,7 +141,7 @@ function logGeneration(
     "Legal topics generated"
   );
 
-  addAuditLog({
+  await addAuditLog({
     actorUserId: actor.id,
     entityType: "report",
     entityId: report.id,
@@ -154,7 +154,7 @@ function logGeneration(
       model: meta.model,
       fallbackReason: meta.fallbackReason
     }
-  });
+  }).catch(() => logger.warn("Generation audit unavailable"));
 
   if (response.status === "fallback") {
     incrementMetric("agent.fallback.used");
@@ -168,7 +168,7 @@ function logGeneration(
       "Agent fallback used"
     );
 
-    addAuditLog({
+    await addAuditLog({
       actorUserId: actor.id,
       entityType: "report",
       entityId: report.id,
@@ -176,7 +176,7 @@ function logGeneration(
       payload: {
         fallbackReason: meta.fallbackReason
       }
-    });
+    }).catch(() => logger.warn("Generation fallback audit unavailable"));
   }
 }
 
@@ -209,7 +209,7 @@ export async function generateLegalTopicsService(
       warnings: providerResult.warnings
     };
 
-    logGeneration(logger, actor, report, response, {
+    await logGeneration(logger, actor, report, response, {
       latencyMs: Date.now() - startedAt,
       inputTokens: providerResult.usage.inputTokens,
       outputTokens: providerResult.usage.outputTokens,
@@ -218,11 +218,11 @@ export async function generateLegalTopicsService(
     });
 
     return response;
-  } catch (error) {
+  } catch {
     const response = buildFallback(report, input);
-    const fallbackReason = error instanceof Error ? error.message : "Unknown provider error";
+    const fallbackReason = "provider_or_local_fallback";
 
-    logGeneration(logger, actor, report, response, {
+    await logGeneration(logger, actor, report, response, {
       latencyMs: Date.now() - startedAt,
       inputTokens: null,
       outputTokens: null,

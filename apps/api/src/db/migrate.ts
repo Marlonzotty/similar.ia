@@ -5,11 +5,13 @@ import { closeDatabase, withTransaction } from "./client";
 async function main() {
   const ingestion = await readFile(resolve(process.cwd(), "../../infra/db/ingestion.sql"), "utf8");
   const crm = await readFile(resolve(process.cwd(), "../../infra/db/crm.sql"), "utf8");
+  const editorial = await readFile(resolve(process.cwd(), "../../infra/db/editorial.sql"), "utf8");
   await withTransaction(async (client) => {
     await client.query(ingestion);
     await client.query(crm);
+    await client.query(editorial);
   });
-  process.stdout.write("Ingestion and CRM database schemas are ready.\n");
+  process.stdout.write("Ingestion, CRM and editorial database schemas are ready.\n");
 }
 
 main()

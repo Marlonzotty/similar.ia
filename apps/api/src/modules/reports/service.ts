@@ -2,7 +2,11 @@ import type { Report, ReportActor, ReportDetail, ReportTransition, RoleCode } fr
 import { canTransitionReport } from "@similiaria/domain";
 import { addAuditLog } from "../audit/store";
 import { deleteReportFile, getReportFile, saveReportFile } from "../files/store";
-import { getReportById, listReports, saveReport } from "./store";
+import { getReportById, getReportForEdit, listReports, saveReport } from "./store";
+import { env } from "../../config/env";
+import { putEditorialPdf, getEditorialPdfStream, verifyEditorialPdf } from "../files/object-storage";
+import { scanEditorialPdf } from "../files/editorial-scan";
+import { findEditorialReport } from "./editorial-repository";
 import type { CreateReportInput, UpdateReportInput } from "./schemas";
 
 const timestamp = () => new Date().toISOString();
@@ -98,46 +102,47 @@ export function buildReportDetail(report: Report): ReportDetail {
   };
 }
 
-export function createReportService(input: CreateReportInput, actor: ReportActor) {
+export async function createReportService(input: CreateReportInput, actor: ReportActor) {
   const report = buildDraftReport(input, actor);
-  saveReport(report);
-
-  addAuditLog({
+  await saveReport(report, null, {
     actorUserId: actor.id,
     entityType: "report",
     entityId: report.id,
     action: "report.created",
     payload: {
-      status: report.status,
-      title: report.title
+      status: report.status
     }
   });
 
   return report;
 }
 
-export function updateReportService(id: string, input: UpdateReportInput, actor: ReportActor) {
-  const report = getReportById(id);
-
-  if (!report) {
-    return null;
+export async function updateReportService(id: string, input: UpdateReportInput, actor: ReportActor) {
+  const current = await getReportForEdit(id);
+  if (!current) return null;
+  const { report, version } = current;
+  const changedFields = (Object.keys(input) as (keyof UpdateReportInput)[])
+    .filter((key) => JSON.stringify(input[key]) !== JSON.stringify(report[key]));
+  if (!changedFields.length) return report;
+  if (env.EDITORIAL_STORE === "database" && report.status === "published" && !current.objectKey) {
+    throw Object.assign(new Error("Este laudo do acervo precisa de um cadastro editorial próprio para ser alterado."), { statusCode: 409 });
   }
-
+  const returnToDraft = env.EDITORIAL_STORE === "database" && report.status === "published";
   const updated: Report = {
     ...report,
     ...input,
+    ...(returnToDraft ? { status: "draft", publishedAt: null, reviewedBy: null, anonymizationStatus: "pending" } as const : {}),
     updatedAt: timestamp()
   };
 
-  saveReport(updated);
-
-  addAuditLog({
+  await saveReport(updated, version, {
     actorUserId: actor.id,
     entityType: "report",
     entityId: updated.id,
     action: "report.updated",
     payload: {
-      changedFields: Object.keys(input)
+      changedFields,
+      status: updated.status
     }
   });
 
@@ -151,21 +156,29 @@ type AttachReportFileInput = {
   bytes?: Buffer;
 };
 
-export function attachReportFileService(id: string, input: AttachReportFileInput, actor: ReportActor) {
-  const report = getReportById(id);
-
-  if (!report) {
-    return {
-      kind: "not_found" as const
-    };
+export async function attachReportFileService(id: string, input: AttachReportFileInput, actor: ReportActor) {
+  const current = await getReportForEdit(id);
+  if (!current) return { kind: "not_found" as const };
+  const { report, version } = current;
+  const persistent = env.EDITORIAL_STORE === "database";
+  if (persistent && !input.bytes) return { kind: "missing_file" as const };
+  const fileId = crypto.randomUUID();
+  let objectKey: string | undefined;
+  let scanStatus: Report["file"]["malwareScanStatus"] = "clean";
+  if (persistent && input.bytes) {
+    scanStatus = await scanEditorialPdf(input.bytes);
+    if (scanStatus === "flagged") return { kind: "file_flagged" as const };
+    try { objectKey = await putEditorialPdf(id, fileId, input.bytes); }
+    catch { return { kind: "storage_unavailable" as const }; }
   }
 
   const updated: Report = {
     ...report,
+    ...(persistent ? { status: "draft", publishedAt: null, archivedAt: null, reviewedBy: null, anonymizationStatus: "pending" } as const : {}),
     file: {
       uploaded: true,
-      malwareScanStatus: "clean",
-      id: crypto.randomUUID(),
+      malwareScanStatus: scanStatus,
+      id: fileId,
       originalFilename: input.filename,
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes
@@ -173,37 +186,21 @@ export function attachReportFileService(id: string, input: AttachReportFileInput
     updatedAt: timestamp()
   };
 
-  saveReport(updated);
-
-  if (input.bytes) {
-    saveReportFile(id, {
-      filename: input.filename,
-      mimeType: input.mimeType,
-      bytes: input.bytes
-    });
-  } else {
-    deleteReportFile(id);
-  }
-
-  addAuditLog({
+  await saveReport(updated, version, {
     actorUserId: actor.id,
     entityType: "report",
     entityId: updated.id,
     action: "report.file.uploaded",
-    payload: {
-      filename: input.filename,
-      sizeBytes: input.sizeBytes,
-      mimeType: input.mimeType
-    }
-  });
+    payload: { fileId, sizeBytes: input.sizeBytes, scanStatus, status: updated.status }
+  }, objectKey);
 
+  if (!persistent) {
+    if (input.bytes) saveReportFile(id, { filename: input.filename, mimeType: input.mimeType, bytes: input.bytes });
+    else deleteReportFile(id);
+  }
   return {
     kind: "success" as const,
-    file: {
-      fileId: updated.file.id,
-      ocrStatus: "not_started" as const,
-      scanStatus: updated.file.malwareScanStatus
-    }
+    file: { fileId, ocrStatus: "not_started" as const, scanStatus }
   };
 }
 
@@ -224,18 +221,19 @@ function nextStatusFor(transition: ReportTransition): Report["status"] {
   }
 }
 
-export function transitionReportService(
+export async function transitionReportService(
   id: string,
   transition: ReportTransition,
   actor: ReportActor,
   note?: string
 ) {
-  const report = getReportById(id);
-
-  if (!report) {
-    return {
-      kind: "not_found" as const
-    };
+  const current = await getReportForEdit(id);
+  if (!current) return { kind: "not_found" as const };
+  const { report, version, objectKey } = current;
+  if (env.EDITORIAL_STORE === "database" && transition === "publish") {
+    if (!objectKey || !report.file.id || report.hasPersonalData) {
+      return { kind: "invalid" as const, reason: "Anexe o PDF editorial e confirme que o arquivo não contém dados pessoais antes de publicar." };
+    }
   }
 
   const validation = canTransitionReport(report, transition, actor.role, note);
@@ -245,6 +243,11 @@ export function transitionReportService(
       kind: "invalid" as const,
       reason: validation.reason
     };
+  }
+
+  if (env.EDITORIAL_STORE === "database" && transition === "publish" && objectKey && report.file.id) {
+    try { await verifyEditorialPdf(report.id, report.file.id, objectKey, report.file.sizeBytes); }
+    catch { return { kind: "invalid" as const, reason: "Não foi possível confirmar o PDF no armazenamento. Nada foi publicado." }; }
   }
 
   const status = nextStatusFor(transition);
@@ -258,9 +261,7 @@ export function transitionReportService(
     updatedAt: timestamp()
   };
 
-  saveReport(updated);
-
-  addAuditLog({
+  await saveReport(updated, version, {
     actorUserId: actor.id,
     entityType: "report",
     entityId: updated.id,
@@ -268,7 +269,7 @@ export function transitionReportService(
     payload: {
       fromStatus: report.status,
       toStatus: updated.status,
-      note: note ?? null
+      hasReviewNote: Boolean(note)
     }
   });
 
@@ -278,12 +279,23 @@ export function transitionReportService(
   };
 }
 
-export function buildReportDownloadContent(report: Report) {
-  return getReportFile(report.id)?.bytes ?? null;
+export async function buildReportDownloadContent(report: Report): Promise<{ file: Buffer | NodeJS.ReadableStream | null; allowLegacy: boolean }> {
+  if (env.EDITORIAL_STORE === "database") {
+    const stored = await findEditorialReport(report.id);
+    if (stored) {
+      const key = stored.pdf_object_key;
+      const fileId = report.file.id;
+      if (!key || !fileId || stored.snapshot.file.id !== fileId || stored.snapshot.status !== report.status) {
+        return { file: null, allowLegacy: false };
+      }
+      return { file: await getEditorialPdfStream(report.id, fileId, key), allowLegacy: false };
+    }
+  }
+  return { file: getReportFile(report.id)?.bytes ?? null, allowLegacy: true };
 }
 
 export function logReportViewed(report: Report, actor: ReportActor) {
-  addAuditLog({
+  return addAuditLog({
     actorUserId: actor.id,
     entityType: "report",
     entityId: report.id,
@@ -295,7 +307,7 @@ export function logReportViewed(report: Report, actor: ReportActor) {
 }
 
 export function logReportDownloadRequested(report: Report, actor: ReportActor) {
-  addAuditLog({
+  return addAuditLog({
     actorUserId: actor.id,
     entityType: "report",
     entityId: report.id,

@@ -137,14 +137,16 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
 
     try {
       const contentBase64 = await readFileAsDataUrl(selectedFile);
-      await uploadAdminReportFile(reportId, token, {
+      const attached = await uploadAdminReportFile(reportId, token, {
         filename: selectedFile.name,
         mimeType: selectedFile.type,
         sizeBytes: selectedFile.size,
         contentBase64
       });
       await refreshReport();
-      setWorkflowMessage("PDF anexado ao laudo.");
+      setWorkflowMessage(attached.scanStatus === "clean"
+        ? "PDF anexado ao laudo."
+        : "PDF anexado. A publicação fica bloqueada até a verificação de segurança do arquivo.");
       setSelectedFile(null);
     } catch (uploadError) {
       setWorkflowMessage(uploadError instanceof Error ? uploadError.message : "Falha ao anexar o PDF.");
@@ -204,7 +206,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
       }
 
       if (report.file.malwareScanStatus !== "clean") {
-        return "O arquivo precisa estar com malwareScanStatus = clean para publicar.";
+        return "A verificação de segurança do PDF precisa ser concluída para publicar.";
       }
     }
 
@@ -295,7 +297,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
             <div className="rounded-[28px] border border-border-muted bg-white p-5">
               <p className="text-sm font-semibold text-bordeaux">Upload de PDF</p>
               <p className="mt-2 text-sm leading-7 text-ink-charcoal/75">
-                O conteúdo do PDF fica disponível em memória para download controlado e análise assistiva pela IA.
+                Anexe o PDF revisado para o laudo. A publicação exige verificação de segurança e anonimização.
               </p>
               <div className="mt-4 space-y-3">
                 <input

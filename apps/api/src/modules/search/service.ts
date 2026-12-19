@@ -52,8 +52,8 @@ function normalizeText(value: string) {
     .toLowerCase();
 }
 
-function getVisibleReports(role: RoleCode) {
-  const reports = listReports();
+async function getVisibleReports(role: RoleCode) {
+  const reports = await listReports();
   return role === "client" ? reports.filter((report) => report.status === "published") : reports;
 }
 
@@ -265,7 +265,7 @@ export async function searchReportsService(input: SearchInput, actor: SearchActo
   const filters = input.filters ?? {};
   const query = input.query ?? "";
 
-  const visibleReports = getVisibleReports(actor.role).filter((report) => matchesReportFilters(report, filters));
+  const visibleReports = (await getVisibleReports(actor.role)).filter((report) => matchesReportFilters(report, filters));
   let semanticScores = new Map<string, SearchExplanation>();
   let strategy: "filters" | "lexical" | "semantic" = query.trim() ? "lexical" : "filters";
 
@@ -307,8 +307,8 @@ export async function searchReportsService(input: SearchInput, actor: SearchActo
   };
 }
 
-export function getSearchFiltersService(actor: SearchActor): SearchFiltersResponse {
-  const visibleReports = getVisibleReports(actor.role);
+export async function getSearchFiltersService(actor: SearchActor): Promise<SearchFiltersResponse> {
+  const visibleReports = await getVisibleReports(actor.role);
 
   return {
     cboCodes: Array.from(new Set(visibleReports.map((report) => report.cboCode))).sort(),

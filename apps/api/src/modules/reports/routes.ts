@@ -27,7 +27,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
     async () => {
       return {
-        items: listReportsService(),
+        items: await listReportsService(),
         availableStatuses: reportStatusValues
       };
     }
@@ -38,7 +38,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     { preHandler: app.requireRole({ allow: ["admin", "reviewer"] }) },
     async (request, reply) => {
       const params = z.object({ id: z.string() }).parse(request.params);
-      const report = getReportService(params.id);
+      const report = await getReportService(params.id);
 
       if (!report) {
         return reply.code(404).send({ message: "Report not found" });
@@ -54,7 +54,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const actor = getActorFromRequest(request);
       const input = createReportSchema.parse(request.body);
-      const report = createReportService(input, actor);
+      const report = await createReportService(input, actor);
 
       return reply.code(201).send({
         id: report.id,
@@ -70,7 +70,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const input = updateReportSchema.parse(request.body);
-      const report = updateReportService(params.id, input, actor);
+      const report = await updateReportService(params.id, input, actor);
 
       if (!report) {
         return reply.code(404).send({ message: "Report not found" });
@@ -86,7 +86,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
-      const report = getReportService(params.id);
+      const report = await getReportService(params.id);
 
       if (!report) {
         return reply.code(404).send({ message: "Report not found" });
@@ -109,7 +109,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
         creditsRemaining = consumption.balance;
       }
 
-      logReportViewed(report, actor);
+      await logReportViewed(report, actor).catch(() => request.log.warn("Report view audit unavailable"));
       return {
         ...buildReportDetail(report),
         ...(creditsRemaining === undefined ? {} : { creditsRemaining })
@@ -123,7 +123,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
-      const report = getReportService(params.id);
+      const report = await getReportService(params.id);
 
       if (!report) {
         return reply.code(404).send({ message: "Report not found" });
@@ -141,25 +141,30 @@ export async function registerReportRoutes(app: FastifyInstance) {
         return reply.code(403).send({ message: "Abra o laudo com créditos antes de baixar o PDF." });
       }
       reply.header("cache-control", "private, no-store");
-      logReportDownloadRequested(report, actor);
-
-      const storedBytes = buildReportDownloadContent(report);
-      const importedFile = storedBytes ? null : await getPublishedLaudFile(report.id);
-      let file: Buffer | NodeJS.ReadableStream | null = storedBytes;
-
-      if (importedFile) {
-        try {
-          file = await getPdfStream(importedFile.path);
-        } catch {
-          return reply.code(503).send({ message: "Não foi possível acessar o PDF agora. Tente novamente." });
+      let file: Buffer | NodeJS.ReadableStream | null;
+      let importedFilename: string | undefined;
+      try {
+        const editorial = await buildReportDownloadContent(report);
+        file = editorial.file;
+        if (!file && editorial.allowLegacy) {
+          const imported = await getPublishedLaudFile(report.id);
+          if (imported) {
+            file = await getPdfStream(imported.path);
+            importedFilename = imported.filename;
+          }
         }
+      } catch {
+        return reply.code(503).send({ message: "Não foi possível acessar o PDF agora. Tente novamente." });
       }
       if (!file) return reply.code(410).send({ message: "Não há PDF disponível para este laudo." });
 
-      const filename = (importedFile?.filename ?? report.file.originalFilename ?? `${report.id}.pdf`).replace(/[\r\n"]/gu, "_");
+      await logReportDownloadRequested(report, actor).catch(() => request.log.warn("Report download audit unavailable"));
+      const displayFilename = Buffer.from(importedFilename ?? report.file.originalFilename ?? `${report.id}.pdf`).toString("utf8");
+      const asciiFilename = displayFilename.replace(/[^\x20-\x7e]|["\\/]/gu, "_");
+      const utf8Filename = encodeURIComponent(displayFilename).replace(/['()*]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
       return reply
         .header("content-type", "application/pdf")
-        .header("content-disposition", `attachment; filename="${filename}"`)
+        .header("content-disposition", `attachment; filename="${asciiFilename}"; filename*=UTF-8''${utf8Filename}`)
         .send(file);
     }
   );
@@ -170,7 +175,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
-      const report = getReportService(params.id);
+      const report = await getReportService(params.id);
 
       if (!report) {
         return reply.code(404).send({ message: "Report not found" });
