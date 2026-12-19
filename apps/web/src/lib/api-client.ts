@@ -19,6 +19,13 @@ type ApiErrorPayload = {
   }>;
 };
 
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 async function request<T>(path: string, options: ApiRequestOptions = {}) {
   const headers: Record<string, string> = {
     ...(options.token ? { authorization: `Bearer ${options.token}` } : {})
@@ -35,7 +42,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}) {
     cache: "no-store"
   });
 
-  if (response.status === 401) {
+  if (response.status === 401 && options.token && options.token === getStoredSessionToken()) {
     clearStoredSession();
   }
 
@@ -68,7 +75,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}) {
       // noop
     }
 
-    throw new Error(message);
+    throw new ApiRequestError(message, response.status);
   }
 
   if (response.status === 204) {

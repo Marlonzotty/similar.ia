@@ -8,7 +8,7 @@
     "start": "tsx src/server.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts",
+    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts",
     "test:integration": "tsx --test src/modules/auth/auth.integration.test.ts src/modules/auth/auth.security.integration.test.ts src/modules/crm/crm.integration.test.ts",
     "test:e2e": "tsx --test src/report-flow.e2e.test.ts",
     "db:migrate": "tsx src/db/migrate.ts",

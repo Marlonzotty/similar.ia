@@ -20,9 +20,8 @@ export function StatePanel({
   action
 }: StatePanelProps) {
   return (
-    <div className={`rounded-[28px] border p-6 shadow-panel/40 ${toneClassName[tone]}`}>
+    <div className={`rounded-lg border p-5 ${toneClassName[tone]}`}>
       <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] opacity-70">Estado da tela</p>
         <h2 className="font-serif text-2xl">{title}</h2>
         <p className="max-w-2xl text-sm leading-7 opacity-85">{description}</p>
       </div>
@@ -41,8 +40,8 @@ export function MetricCard({
   hint?: string;
 }) {
   return (
-    <div className="rounded-[24px] border border-border-muted bg-white p-5 shadow-panel/40">
-      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bordeaux-soft">{label}</p>
+    <div className="rounded-lg border border-border-muted bg-white p-5">
+      <p className="text-sm font-semibold text-bordeaux-soft">{label}</p>
       <p className="mt-3 font-serif text-4xl text-bordeaux">{value}</p>
       {hint ? <p className="mt-2 text-sm text-ink-charcoal/65">{hint}</p> : null}
     </div>

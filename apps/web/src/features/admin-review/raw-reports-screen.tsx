@@ -23,6 +23,8 @@ export function RawReportsScreen() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [metricsError, setMetricsError] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const pageSize = 20;
   const storedUser = getStoredSessionUser();
@@ -41,11 +43,16 @@ export function RawReportsScreen() {
     setError(null);
     try {
       const reportsResponse = await listRawReports(token, activeQuery, page, pageSize);
-      if (isInternal) {
-        setStatus(await getIngestionStatus(token));
-      }
       setItems(reportsResponse.items);
       setTotal(reportsResponse.pagination.total);
+      if (isInternal) {
+        try {
+          setStatus(await getIngestionStatus(token));
+          setMetricsError(false);
+        } catch {
+          setMetricsError(true);
+        }
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Falha ao carregar a base bruta.");
     } finally {
@@ -58,11 +65,21 @@ export function RawReportsScreen() {
   }, [load]);
 
   async function openPdf(item: RawReportItem) {
-    const token = getStoredSessionToken();
-    const blob = await downloadRawReportPdf(item.id, token);
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank", "noopener,noreferrer");
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setDownloadError(null);
+    setActionId(item.id);
+    try {
+      const blob = await downloadRawReportPdf(item.id, getStoredSessionToken());
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = item.filename || "laudo.pdf";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch {
+      setDownloadError("Não foi possível baixar o PDF. Tente novamente.");
+    } finally {
+      setActionId(null);
+    }
   }
 
   async function approve(item: RawReportItem) {
@@ -111,7 +128,8 @@ export function RawReportsScreen() {
       eyebrow="Ingestão documental"
       title={isAdmin ? "Base de laudos brutos" : "Laudos disponíveis"}
     >
-      {isInternal ? (
+      {isInternal && metricsError && <p role="status" className="mb-4 text-sm text-ink-charcoal">Os indicadores da importação estão indisponíveis. Você ainda pode usar a lista de laudos.</p>}
+      {isInternal && status && !metricsError ? (
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <MetricCard label="Documentos" value={totals?.total ?? "0"} />
         <MetricCard label="Extraídos" value={totals?.extracted ?? "0"} />
@@ -123,7 +141,7 @@ export function RawReportsScreen() {
       ) : null}
 
       <form
-        className="mt-6 flex flex-col gap-3 rounded-[28px] border border-border-muted bg-surface-warm/70 p-5 sm:flex-row"
+        className="mt-6 flex flex-col gap-3 rounded-lg border border-border-muted bg-surface-warm/70 p-5 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault();
           setPage(1);
@@ -150,14 +168,15 @@ export function RawReportsScreen() {
         <div className="mt-6"><StatePanel description="Aguarde a ingestão ou altere o termo pesquisado." title="Nenhum laudo encontrado" /></div>
       ) : null}
 
+      {downloadError && <p role="alert" className="mt-4 text-sm text-danger-wine">{downloadError}</p>}
       {!loading && !error && items.length ? (
         <section className="mt-6 space-y-4">
           {items.map((item) => (
-            <article className="rounded-[24px] border border-border-muted bg-white p-5 shadow-panel" key={item.id}>
+            <article className="rounded-lg border border-border-muted bg-white p-5" key={item.id}>
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="min-w-0">
                   <h2 className="break-words font-semibold text-bordeaux">{item.filename}</h2>
-                  <p className="mt-2 text-xs uppercase tracking-[0.14em] text-bordeaux-soft">
+                  <p className="mt-2 text-sm text-bordeaux-soft">
                     {item.pageCount} páginas · {item.ocrApplied ? "OCR aplicado" : "texto original"} · qualidade {item.qualityStatus}
                   </p>
                   <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
@@ -169,10 +188,11 @@ export function RawReportsScreen() {
                 <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
                   <button
                     className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux hover:bg-bordeaux/5"
+                    disabled={actionId !== null}
                     onClick={() => void openPdf(item)}
                     type="button"
                   >
-                    Abrir PDF
+                    Baixar PDF
                   </button>
                   {isAdmin && item.approvalStatus !== "approved" ? (
                     <button

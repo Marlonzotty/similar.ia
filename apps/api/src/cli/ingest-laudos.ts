@@ -219,16 +219,20 @@ async function runOcr(inputPath: string, outputPath: string, mode: "skip" | "red
     child.on("close", (code) => resolvePromise(code ?? 1));
   });
 
-  const inputPipeline = pipeline(createReadStream(inputPath), child.stdin).catch((error) => error);
+  const inputPipeline = pipeline(createReadStream(inputPath), child.stdin);
   const outputPipeline = pipeline(child.stdout, createWriteStream(partialPath));
-  const [code] = await Promise.all([exitPromise, inputPipeline, outputPipeline]);
-
-  if (code !== 0) {
+  try {
+    const [exit, input, output] = await Promise.allSettled([exitPromise, inputPipeline, outputPipeline]);
+    if (exit.status === "rejected") throw exit.reason;
+    if (exit.value !== 0) {
+      throw new Error(`OCR failed with code ${exit.value}: ${Buffer.concat(stderr).toString("utf8").slice(-3_000)}`);
+    }
+    if (input.status === "rejected") throw input.reason;
+    if (output.status === "rejected") throw output.reason;
+    await rename(partialPath, outputPath);
+  } finally {
     await rm(partialPath, { force: true });
-    throw new Error(`OCR failed with code ${code}: ${Buffer.concat(stderr).toString("utf8").slice(-3_000)}`);
   }
-
-  await rename(partialPath, outputPath);
 }
 
 async function extractPages(helperPath: string, pdfPath: string, tempPath: string) {

@@ -72,7 +72,7 @@ function FilterGroup({
 }) {
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-surface-warm">{label}</p>
+      <p className="text-sm font-semibold text-surface-warm">{label}</p>
       <div className="mt-2.5 flex flex-wrap gap-2">{children}</div>
     </div>
   );
@@ -115,17 +115,17 @@ function activeFilterCount(filters: SearchFilters) {
   );
 }
 
-function ResultCard({ item, rank, showCreditCost }: { item: SearchResultItem; rank: number; showCreditCost: boolean }) {
+function ResultCard({ item, showCreditCost }: { item: SearchResultItem; showCreditCost: boolean }) {
   const external = item.metadata.thesisType === "referencia_externa";
   const creditCost = item.creditCost ?? (external ? null : 1);
-  const locationDate = [item.metadata.stateCode, item.metadata.documentYear > 0 ? item.metadata.documentYear : null].filter(Boolean).join(" · ");
+  const locationDate = [item.metadata.stateCode, item.metadata.documentYear > 0 ? item.metadata.documentYear : null].filter(Boolean).join(", ");
   const details = [
     item.metadata.cboCode && `CBO ${item.metadata.cboCode}`,
     item.metadata.cnaeCode && `CNAE ${item.metadata.cnaeCode}`,
     ...item.metadata.harmfulAgentIds.map((id) => labelFor(harmfulAgentLabels, id))
   ].filter(Boolean).join(" · ");
   return (
-    <article className="border-b border-border-muted bg-white px-6 py-6 first:rounded-t-2xl last:rounded-b-2xl last:border-b-0">
+    <article className="border-b border-border-muted bg-white px-4 py-5 sm:px-6 last:border-b-0">
       <div className="flex flex-wrap gap-2">
         <span className="rounded-full bg-bordeaux px-3 py-1 text-xs font-semibold text-surface-cream">
           {labelFor(documentTypeLabels, item.metadata.documentType)}
@@ -137,12 +137,9 @@ function ResultCard({ item, rank, showCreditCost }: { item: SearchResultItem; ra
       </div>
 
       <h3 className="mt-3 text-lg font-bold leading-snug text-ink-charcoal">{item.title}</h3>
-      <p className="mt-1 text-sm font-bold uppercase tracking-[0.1em] text-bordeaux">
-        {external ? "Coincidência nos metadados" : `Resultado ${rank} · relevância da busca`}
-      </p>
 
-      <div className="mt-4 rounded-xl bg-surface-warm/60 px-4 py-3">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-bordeaux">
+      <div className="mt-4 border-t border-border-muted pt-3">
+        <p className="text-sm font-semibold text-bordeaux">
           {external ? "Por que esta referência apareceu" : "Por que este laudo apareceu"}
         </p>
         <p className="mt-1.5 text-sm leading-6 text-ink-charcoal/85">{item.explanation.summary}</p>
@@ -151,7 +148,7 @@ function ResultCard({ item, rank, showCreditCost }: { item: SearchResultItem; ra
             {item.explanation.matchedFields.map((field) => (
               <span
                 key={field}
-                className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-charcoal/70"
+                className="rounded-md border border-border-muted px-2 py-0.5 text-xs text-ink-charcoal"
               >
                 {labelFor(fieldLabels, field)}
               </span>
@@ -166,7 +163,7 @@ function ResultCard({ item, rank, showCreditCost }: { item: SearchResultItem; ra
           {showCreditCost && creditCost !== null && creditCost > 0 ? <span className="block font-semibold">{creditCost} {creditCost === 1 ? "crédito" : "créditos"} para abrir</span> : null}
         </p>
         <Link
-          className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-bordeaux px-5 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-surface-cream transition hover:bg-bordeaux-soft"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-surface-cream transition hover:bg-bordeaux-soft"
           href={`/reports/${item.reportId}`}
           prefetch={false}
         >
@@ -255,8 +252,8 @@ export function SearchScreen() {
   return (
     <main className="min-h-screen bg-surface-cream text-ink-charcoal">
       <div className="bg-bordeaux text-surface-cream">
-        <header className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-5">
-          <Link href="/" className="font-serif text-xl font-semibold uppercase tracking-tight">
+        <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
+          <Link href="/" className="font-serif text-xl font-semibold">
             SimilarIA
           </Link>
           {storedUser && !needsLogin ? (
@@ -271,13 +268,13 @@ export function SearchScreen() {
         </header>
 
         <section className="mx-auto max-w-6xl px-6 pb-10 pt-8">
-          <h1 className="mb-5 font-serif text-3xl font-bold uppercase leading-tight sm:text-4xl">Pesquisa de laudos</h1>
+          <h1 className="mb-4 font-serif text-3xl leading-tight sm:text-4xl">Pesquisa de laudos</h1>
           <form onSubmit={(event) => {
             event.preventDefault();
             if (!loading && !searching && !needsLogin) void handleSearch();
           }}>
             <label
-              className="text-xs font-semibold uppercase tracking-[0.24em] text-surface-warm"
+              className="text-sm font-semibold text-surface-warm"
               htmlFor="busca"
             >
               O que você está procurando?
@@ -285,15 +282,15 @@ export function SearchScreen() {
             <div className="mt-3 flex flex-col gap-3 sm:flex-row">
               <input
                 id="busca"
-                className="w-full rounded-2xl bg-surface-cream px-5 py-4 text-base text-ink-charcoal placeholder:text-[#685961]"
+                className="w-full min-w-0 rounded-md bg-surface-cream px-4 py-3 text-base text-ink-charcoal placeholder:text-[#685961]"
                 onChange={(event) => setQuery(event.target.value)}
                 maxLength={1000}
                 type="search"
                 placeholder="Ex.: ruído em metalúrgica"
                 value={query}
               />
-              {needsLogin ? <Link className="rounded-2xl bg-surface-warm px-8 py-4 text-center text-sm font-bold text-bordeaux" href={signInHref}>Entrar para buscar</Link> : <button
-                className="shrink-0 rounded-2xl bg-surface-warm px-8 py-4 text-sm font-bold uppercase tracking-[0.14em] text-bordeaux transition hover:bg-white disabled:opacity-60"
+              {needsLogin ? <Link className="rounded-md bg-surface-warm px-5 py-3 text-center text-sm font-bold text-bordeaux" href={signInHref}>Entrar para buscar</Link> : <button
+                className="shrink-0 rounded-md bg-surface-warm px-5 py-3 text-sm font-semibold text-bordeaux transition hover:bg-white disabled:opacity-60"
                 disabled={loading || searching}
                 type="submit"
               >
@@ -304,7 +301,7 @@ export function SearchScreen() {
 
           {availableFilters && !needsLogin ? <div className="mt-5 flex items-center justify-between">
             <button
-              className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.14em] text-surface-warm"
+              className="flex items-center gap-2 text-sm font-semibold text-surface-warm"
               aria-expanded={filtersOpen}
               aria-controls="filtros"
               onClick={() => setFiltersOpen((open) => !open)}
@@ -409,7 +406,7 @@ export function SearchScreen() {
 
       <section className="mx-auto max-w-6xl px-6 py-8">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-serif text-xl uppercase tracking-tight text-bordeaux">Resultados</h2>
+          <h2 className="font-serif text-2xl text-bordeaux">Resultados</h2>
           <p role="status" className="text-sm text-ink-charcoal">
             {loading || searching ? "Carregando…" : results ? `${total} ${total === 1 ? "resultado" : "resultados"}` : ""}
           </p>
@@ -423,17 +420,9 @@ export function SearchScreen() {
 
         {needsLogin ? <div className="mt-4 rounded-xl bg-white px-5 py-5 text-sm">Entre na sua conta para pesquisar. O termo que você digitou será mantido.</div> : null}
 
-        {loading ? (
-          <div className="mt-4 space-y-3">
-            {[0, 1].map((item) => (
-              <div key={item} className="h-44 animate-pulse rounded-2xl bg-white/80" />
-            ))}
-          </div>
-        ) : null}
-
         {!loading && results && results.items.length === 0 ? (
           <div className="mt-4 rounded-2xl bg-white px-6 py-10 text-center">
-            <p className="font-serif text-lg uppercase tracking-tight text-bordeaux">
+            <p className="font-serif text-xl text-bordeaux">
               Nenhum laudo encontrado
             </p>
             <p className="mt-2 text-sm text-ink-charcoal/70">
@@ -442,8 +431,8 @@ export function SearchScreen() {
           </div>
         ) : null}
 
-        <div className="mt-4 overflow-hidden rounded-2xl">
-          {results?.items.map((item, index) => <ResultCard key={item.reportId} item={item} rank={(page - 1) * pageSize + index + 1} showCreditCost={storedUser?.role === "client"} />)}
+        <div className="mt-4 overflow-hidden rounded-lg">
+          {results?.items.map((item) => <ResultCard key={item.reportId} item={item} showCreditCost={storedUser?.role === "client"} />)}
         </div>
         {pageCount > 1 ? <nav className="mt-5 flex flex-wrap items-center justify-between gap-3" aria-label="Páginas dos resultados">
           <button type="button" className="p-2 font-semibold text-bordeaux underline disabled:opacity-50" disabled={searching || page <= 1} onClick={() => void handleSearch(submitted.query, submitted.filters, page - 1)}>Anterior</button>
