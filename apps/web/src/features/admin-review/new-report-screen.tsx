@@ -46,8 +46,7 @@ export function NewReportScreen() {
   return (
     <AppShell
       description="Cadastro de laudo dividido em metadados, contexto tecnico e campos de LGPD, alinhado ao fluxo editorial do Spec."
-      eyebrow="Novo documento"
-      title="Cadastro administrativo"
+      title="Cadastrar laudo"
     >
       <AdminReportForm
         helperText="Ao salvar, o laudo nasce em draft. O PDF e o envio para revisao acontecem na tela seguinte."

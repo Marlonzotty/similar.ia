@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
-import { MetricCard, StatePanel } from "../../components/ui/states";
+import { MetricValue, StatePanel } from "../../components/ui/states";
 import {
   approveRawReport,
   downloadRawReportPdf,
@@ -12,7 +12,8 @@ import {
   type IngestionStatusResponse,
   type RawReportItem
 } from "../../lib/api-client";
-import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import { getStoredSessionToken } from "../../lib/auth";
+import { useSessionUser } from "../../lib/use-session-user";
 
 export function RawReportsScreen() {
   const [items, setItems] = useState<RawReportItem[]>([]);
@@ -27,7 +28,7 @@ export function RawReportsScreen() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const pageSize = 20;
-  const storedUser = getStoredSessionUser();
+  const storedUser = useSessionUser();
   const isAdmin = storedUser?.role === "admin";
   const isInternal = storedUser?.role === "admin" || storedUser?.role === "reviewer";
 
@@ -61,8 +62,8 @@ export function RawReportsScreen() {
   }, [activeQuery, isInternal, page]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (storedUser !== undefined) void load();
+  }, [load, storedUser]);
 
   async function openPdf(item: RawReportItem) {
     setDownloadError(null);
@@ -124,24 +125,23 @@ export function RawReportsScreen() {
 
   return (
     <AppShell
-      description="PDFs preservados por hash, OCR seletivo, texto por página e preparação para análise e similaridade."
-      eyebrow="Ingestão documental"
+      description="Consulte a extração de texto dos PDFs e acompanhe a aprovação para revisão editorial."
       title={isAdmin ? "Base de laudos brutos" : "Laudos disponíveis"}
     >
       {isInternal && metricsError && <p role="status" className="mb-4 text-sm text-ink-charcoal">Os indicadores da importação estão indisponíveis. Você ainda pode usar a lista de laudos.</p>}
       {isInternal && status && !metricsError ? (
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <MetricCard label="Documentos" value={totals?.total ?? "0"} />
-        <MetricCard label="Extraídos" value={totals?.extracted ?? "0"} />
-        <MetricCard label="OCR pronto" value={totals?.ocrDone ?? "0"} />
-        <MetricCard label="Qualidade OK" value={totals?.passed ?? "0"} />
-        <MetricCard label="Revisar" value={totals?.needsReview ?? "0"} />
-        <MetricCard label="Falhas" value={totals?.failed ?? "0"} />
-      </section>
+      <dl aria-label="Indicadores da importação" className="grid grid-cols-2 gap-4 border-b border-border-muted pb-5 sm:grid-cols-3 lg:grid-cols-6">
+        <MetricValue label="Documentos" value={totals?.total ?? "—"} />
+        <MetricValue label="Extraídos" value={totals?.extracted ?? "—"} />
+        <MetricValue label="OCR pronto" value={totals?.ocrDone ?? "—"} />
+        <MetricValue label="Qualidade OK" value={totals?.passed ?? "—"} />
+        <MetricValue label="Revisar" value={totals?.needsReview ?? "—"} />
+        <MetricValue label="Falhas" value={totals?.failed ?? "—"} />
+      </dl>
       ) : null}
 
       <form
-        className="mt-6 flex flex-col gap-3 rounded-lg border border-border-muted bg-surface-warm/70 p-5 sm:flex-row"
+        className="mt-5 flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault();
           setPage(1);
@@ -149,12 +149,13 @@ export function RawReportsScreen() {
         }}
       >
         <input
-          className="min-w-0 flex-1 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+          aria-label="Buscar no texto extraído dos laudos"
+          className="min-w-0 flex-1 rounded-md border border-border-muted bg-white px-4 py-3 text-sm"
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Buscar no texto extraído dos laudos"
           value={query}
         />
-        <button className="rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white" type="submit">
+        <button className="rounded-md bg-bordeaux px-6 py-3 text-sm font-semibold text-white" type="submit">
           Pesquisar
         </button>
       </form>
@@ -170,24 +171,25 @@ export function RawReportsScreen() {
 
       {downloadError && <p role="alert" className="mt-4 text-sm text-danger-wine">{downloadError}</p>}
       {!loading && !error && items.length ? (
-        <section className="mt-6 space-y-4">
+        <section className="mt-5 divide-y divide-border-muted border-y border-border-muted" aria-label="Laudos importados">
           {items.map((item) => (
-            <article className="rounded-lg border border-border-muted bg-white p-5" key={item.id}>
+            <article className="py-4 sm:py-5" key={item.id}>
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="min-w-0">
                   <h2 className="break-words font-semibold text-bordeaux">{item.filename}</h2>
                   <p className="mt-2 text-sm text-bordeaux-soft">
-                    {item.pageCount} páginas · {item.ocrApplied ? "OCR aplicado" : "texto original"} · qualidade {item.qualityStatus}
+                    {item.pageCount} {item.pageCount === 1 ? "página" : "páginas"}, {item.ocrApplied ? "com OCR" : "com texto original"}
                   </p>
-                  <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
-                    {item.approvalStatus === "approved" ? (item.commercialReportId ? "Ingestão aprovada · registro vinculado" : "Ingestão aprovada · aguardando registro comercial") : "Aguardando aprovação do Admin"}
+                  <p className="mt-1 text-sm">Qualidade: {item.qualityStatus}</p>
+                  <span className={`mt-3 inline-flex rounded-md px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
+                    {item.approvalStatus === "approved" ? (item.commercialReportId ? "Ingestão aprovada, com registro vinculado" : "Ingestão aprovada, aguardando registro comercial") : "Aguardando aprovação do Admin"}
                   </span>
                   <p className="mt-3 text-xs text-ink-charcoal/65">{item.commercialReportId ? `Registro comercial: ${item.commercialReportId}` : "Sem registro comercial vinculado"}</p>
                   <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink-charcoal/75">{item.snippet}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
                   <button
-                    className="rounded-full border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux hover:bg-bordeaux/5"
+                    className="rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux hover:bg-bordeaux/5"
                     disabled={actionId !== null}
                     onClick={() => void openPdf(item)}
                     type="button"
@@ -196,7 +198,7 @@ export function RawReportsScreen() {
                   </button>
                   {isAdmin && item.approvalStatus !== "approved" ? (
                     <button
-                      className="rounded-full bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-md bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={actionId === item.id}
                       onClick={() => void approve(item)}
                       type="button"
@@ -205,7 +207,7 @@ export function RawReportsScreen() {
                     </button>
                   ) : null}
                   {isAdmin && item.approvalStatus === "approved" && !item.commercialReportId ? (
-                    <button className="rounded-full bg-bordeaux px-4 py-2 text-sm font-semibold text-white" disabled={actionId === item.id} onClick={() => void linkCommercialReport(item)} type="button">
+                    <button className="rounded-md bg-bordeaux px-4 py-2 text-sm font-semibold text-white" disabled={actionId === item.id} onClick={() => void linkCommercialReport(item)} type="button">
                       Vincular registro comercial
                     </button>
                   ) : null}
@@ -214,9 +216,9 @@ export function RawReportsScreen() {
             </article>
           ))}
 
-          <div className="flex items-center justify-between rounded-2xl border border-border-muted bg-surface-warm/70 px-4 py-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
             <button disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} type="button">Anterior</button>
-            <span>Página {page} de {pageCount} · {total} resultados</span>
+            <span>Página {page} de {pageCount} ({total} resultados)</span>
             <button disabled={page >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} type="button">Próxima</button>
           </div>
         </section>

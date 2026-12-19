@@ -558,7 +558,7 @@ export function CrmScreen() {
                           {item.hasFile ? (
                             <button type="button" disabled={fileBusy} className={`${rowActionClass} font-semibold text-bordeaux`} onClick={() => void handleFile(item)}><DownloadSimpleIcon aria-hidden="true" size={17} />Baixar arquivo</button>
                           ) : (
-                            <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-border-muted px-3 py-1.5 text-sm font-semibold text-bordeaux focus-within:ring-2 focus-within:ring-bordeaux">
+                            <label className="inline-flex w-fit cursor-pointer items-center gap-2 min-h-10 rounded-md border border-border-muted px-3 py-1.5 text-sm font-semibold text-bordeaux focus-within:ring-2 focus-within:ring-bordeaux">
                               <PaperclipIcon aria-hidden="true" size={17} />
                               <span>Anexar arquivo</span>
                               <input className="sr-only" type="file" disabled={fileBusy} accept={CRM_DOCUMENT_ACCEPT}

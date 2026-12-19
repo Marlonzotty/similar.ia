@@ -3,9 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
-import { MetricCard, StatePanel } from "../../components/ui/states";
-import { getStoredSessionToken, getStoredSessionUser } from "../../lib/auth";
+import { MetricValue, StatePanel } from "../../components/ui/states";
+import { getStoredSessionToken } from "../../lib/auth";
+import { useSessionUser } from "../../lib/use-session-user";
 import { listAdminReports, type AdminReport } from "../../lib/api-client";
+
+function statusLabel(status: string) {
+  return ({ draft: "Rascunho", pending_review: "Em revisão", needs_complement: "A complementar",
+    approved: "Aprovado", rejected: "Rejeitado", published: "Publicado", archived: "Arquivado" } as Record<string, string>)[status] ?? status;
+}
 
 function statusBadgeClass(status: string) {
   if (status === "pending_review") {
@@ -30,13 +36,13 @@ export function AdminReportsDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const storedUser = getStoredSessionUser();
+  const storedUser = useSessionUser();
 
   useEffect(() => {
     const token = getStoredSessionToken();
 
     if (!token) {
-      setError("Sessao obrigatoria. Entre com um usuario seed para acessar a fila editorial.");
+      setError("Entre com uma conta autorizada para acessar a fila editorial.");
       setLoading(false);
       return;
     }
@@ -60,42 +66,31 @@ export function AdminReportsDashboard() {
 
   return (
     <AppShell
-      description="Fila editorial integrada ao backend, com filtros, indicadores de status e atalho direto para cadastro e revisao."
-      eyebrow="Area administrativa"
-      title="Admin de laudos"
+      description="Filtre os laudos e abra os registros que precisam de revisão."
+      title="Fila editorial"
     >
-      <section className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-        <div className="rounded-[28px] border border-border-muted bg-surface-warm/80 p-5">
-          <div className="grid gap-3 md:grid-cols-[1fr_220px]">
-            <input
-              className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+      <section aria-label="Resumo e filtros da fila" className="space-y-4 border-b border-border-muted pb-5">
+        <dl className="grid grid-cols-2 gap-4 sm:max-w-md">
+          <MetricValue label="Laudos" value={loading || error ? "—" : items.length} />
+          <MetricValue label="Pendentes de revisão" value={loading || error ? "—" : items.filter((item) => item.status === "pending_review").length} />
+        </dl>
+        <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+          <label className="grid min-w-0 gap-1 text-sm font-semibold">
+            Buscar na fila
+            <input className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base font-normal"
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Buscar por titulo, cargo, UF ou ano"
-              value={searchTerm}
-            />
-            <select
-              className="rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
-              onChange={(event) => setStatusFilter(event.target.value)}
-              value={statusFilter}
-            >
+              placeholder="Título, cargo, UF ou ano" value={searchTerm} />
+          </label>
+          <label className="grid min-w-0 gap-1 text-sm font-semibold">
+            Status
+            <select className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base font-normal"
+              onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
               <option value="all">Todos os status</option>
-              {availableStatuses.map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
+              {availableStatuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
             </select>
-          </div>
+          </label>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-          <MetricCard label="Laudos" value={items.length} />
-          <MetricCard label="Pendentes" value={items.filter((item) => item.status === "pending_review").length} />
-          <MetricCard
-            hint={storedUser?.email ?? "Sem sessao autenticada."}
-            label="Sessao"
-            value={storedUser?.role ?? "guest"}
-          />
-        </div>
+        <p className="text-sm [overflow-wrap:anywhere]">Sessão: {storedUser?.email ?? "Não iniciada"}{storedUser && <> ({ { client: "Cliente", reviewer: "Revisão", admin: "Administração" }[storedUser.role]})</>}</p>
       </section>
 
       {loading ? <p className="mt-6 text-sm text-ink-charcoal/70">Carregando fila editorial...</p> : null}
@@ -103,12 +98,12 @@ export function AdminReportsDashboard() {
         <div className="mt-6">
           <StatePanel
             action={
-              <Link className="inline-flex rounded-full bg-bordeaux px-5 py-3 text-sm font-semibold text-white" href="/login">
+              <Link className="inline-flex rounded-md bg-bordeaux px-5 py-3 text-sm font-semibold text-white" href="/login">
                 Abrir login
               </Link>
             }
             description={error}
-            title="A fila editorial nao foi carregada"
+            title="A fila editorial não foi carregada"
             tone="danger"
           />
         </div>
@@ -124,43 +119,43 @@ export function AdminReportsDashboard() {
       ) : null}
 
       {!loading && !error && filteredItems.length > 0 ? (
-        <section className="mt-6 overflow-hidden rounded-[28px] border border-border-muted bg-white">
+        <section className="mt-6 overflow-hidden rounded-lg border border-border-muted bg-white">
           <div className="overflow-x-auto">
-            <table className="min-w-[760px] w-full border-separate border-spacing-0 text-left text-sm">
-              <thead className="bg-surface-warm/55 text-xs uppercase tracking-[0.18em] text-bordeaux-soft">
-                <tr>
-                  <th className="px-5 py-4">Laudo</th>
-                  <th className="px-5 py-4">Status</th>
-                  <th className="px-5 py-4">Local</th>
-                  <th className="px-5 py-4">Arquivo</th>
-                  <th className="px-5 py-4 text-right">Acao</th>
+            <table role="table" className="block w-full text-left text-sm md:table">
+              <thead role="rowgroup" className="sr-only bg-surface-warm/55 text-xs text-bordeaux md:not-sr-only md:table-header-group">
+                <tr role="row">
+                  <th role="columnheader" scope="col" className="px-5 py-4">Laudo</th>
+                  <th role="columnheader" scope="col" className="px-5 py-4">Status</th>
+                  <th role="columnheader" scope="col" className="px-5 py-4">Local</th>
+                  <th role="columnheader" scope="col" className="px-5 py-4">Arquivo</th>
+                  <th role="columnheader" scope="col" className="px-5 py-4 text-right">Ação</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="block md:table-row-group">
                 {filteredItems.map((item) => (
-                  <tr key={item.id} className="border-t border-border-muted/80">
-                    <td className="px-5 py-5">
+                  <tr role="row" key={item.id} className="block border-t border-border-muted py-2 first:border-t-0 md:table-row md:py-0">
+                    <td role="cell" className="block min-w-0 px-4 py-1.5 [overflow-wrap:anywhere] md:table-cell md:border-b md:border-border-muted md:py-4">
                       <div className="space-y-1">
                         <p className="font-semibold text-ink-charcoal">{item.title}</p>
-                        <p className="text-xs uppercase tracking-[0.14em] text-ink-charcoal/60">
-                          {item.jobTitle} • {item.documentYear}
+                        <p className="text-sm text-ink-charcoal/60">
+                          {item.jobTitle}, {item.documentYear}
                         </p>
                       </div>
                     </td>
-                    <td className="px-5 py-5">
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] ${statusBadgeClass(item.status)}`}>
-                        {item.status}
+                    <td role="cell" className="block min-w-0 px-4 py-1.5 [overflow-wrap:anywhere] md:table-cell md:border-b md:border-border-muted md:py-4">
+                      <span className={`rounded-md px-3 py-1 text-xs font-semibold ${statusBadgeClass(item.status)}`}>
+                        {statusLabel(item.status)}
                       </span>
                     </td>
-                    <td className="px-5 py-5 text-ink-charcoal/70">
-                      {item.stateCode} • {item.regionCode}
+                    <td role="cell" className="block min-w-0 px-4 py-1.5 text-ink-charcoal/80 [overflow-wrap:anywhere] md:table-cell md:border-b md:border-border-muted md:py-4">
+                      <span className="font-medium md:hidden">Local: </span>{item.stateCode}, {item.regionCode}
                     </td>
-                    <td className="px-5 py-5 text-ink-charcoal/70">
-                      {item.file.uploaded ? item.file.originalFilename ?? "PDF anexado" : "Sem PDF"}
+                    <td role="cell" className="block min-w-0 px-4 py-1.5 text-ink-charcoal/80 [overflow-wrap:anywhere] md:table-cell md:border-b md:border-border-muted md:py-4">
+                      <span className="font-medium md:hidden">Arquivo: </span>{item.file.uploaded ? item.file.originalFilename ?? "PDF anexado" : "Sem PDF"}
                     </td>
-                    <td className="px-5 py-5 text-right">
+                    <td role="cell" className="block px-4 py-1.5 md:table-cell md:border-b md:border-border-muted md:py-4 md:text-right">
                       <Link
-                        className="inline-flex rounded-full border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5"
+                        className="inline-flex rounded-md border border-bordeaux px-4 py-2 font-semibold text-bordeaux hover:bg-bordeaux/5"
                         href={`/admin/reports/${item.id}`}
                       >
                         Revisar

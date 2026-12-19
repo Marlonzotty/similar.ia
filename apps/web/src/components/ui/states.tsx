@@ -30,20 +30,17 @@ export function StatePanel({
   );
 }
 
-export function MetricCard({
+export function MetricValue({
   label,
-  value,
-  hint
+  value
 }: {
   label: string;
   value: string | number;
-  hint?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border-muted bg-white p-5">
-      <p className="text-sm font-semibold text-bordeaux-soft">{label}</p>
-      <p className="mt-3 font-serif text-4xl text-bordeaux">{value}</p>
-      {hint ? <p className="mt-2 text-sm text-ink-charcoal/65">{hint}</p> : null}
+    <div className="min-w-0">
+      <dt className="text-sm font-semibold text-ink-charcoal">{label}</dt>
+      <dd className="mt-1 text-xl font-semibold tabular-nums text-bordeaux">{value}</dd>
     </div>
   );
 }
