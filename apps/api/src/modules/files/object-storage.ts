@@ -1,5 +1,6 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createReadStream } from "node:fs";
+import { open } from "node:fs/promises";
 const endpoint = process.env.STORAGE_ENDPOINT;
 const bucket = process.env.STORAGE_BUCKET;
 const client = endpoint && bucket && process.env.STORAGE_ACCESS_KEY && process.env.STORAGE_SECRET_KEY
@@ -20,7 +21,7 @@ export async function putPdf(key: string, path: string) {
 }
 
 export async function getPdfStream(path: string) {
-  if (!isObjectStoragePath(path)) return createReadStream(path);
+  if (!isObjectStoragePath(path)) return (await open(path, "r")).createReadStream();
   if (!client || !bucket) throw new Error("Object storage is not configured");
   const bucketPrefix = `r2://${bucket}/`;
   if (!path.startsWith(bucketPrefix)) throw new Error("Unexpected storage bucket");

@@ -279,22 +279,7 @@ export function transitionReportService(
 }
 
 export function buildReportDownloadContent(report: Report) {
-  const storedFile = getReportFile(report.id);
-
-  if (storedFile) {
-    return storedFile.bytes;
-  }
-
-  const lines = [
-    "SIMILIARIA PDF PLACEHOLDER",
-    `Titulo: ${report.title}`,
-    `Funcao: ${report.jobTitle}`,
-    `Ano: ${report.documentYear}`,
-    `Resumo tecnico: ${report.technicalSummary}`,
-    `Conclusao: ${report.conclusionText}`
-  ];
-
-  return Buffer.from(lines.join("\n"), "utf8");
+  return getReportFile(report.id)?.bytes ?? null;
 }
 
 export function logReportViewed(report: Report, actor: ReportActor) {

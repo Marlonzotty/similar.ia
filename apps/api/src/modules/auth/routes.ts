@@ -19,7 +19,7 @@ const loginSchema = z.object({
 
 const signupSchema = z.object({
   name: z.string().trim().min(2).max(160),
-  email: z.string().trim().min(1).max(190),
+  email: z.string().trim().max(190).email("Informe um e-mail válido."),
   password: z.string().min(8).max(200)
 });
 
@@ -114,12 +114,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       incrementMetric("auth.login.failed");
       request.log.warn(
         {
-          event: "auth.login.failed",
-          email: credentials.email
+          event: "auth.login.failed"
         },
         "Login failed"
       );
-      return reply.code(401).send({ message: "Invalid credentials" });
+      return reply.code(401).send({ message: "E-mail ou senha incorretos." });
     }
 
     if (env.EMAIL_VERIFICATION_ENABLED && !user.emailVerified) {

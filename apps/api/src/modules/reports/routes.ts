@@ -18,7 +18,7 @@ import { consumeCreditsForLaud, hasPurchasedLaudAccess } from "../credits/reposi
 import { getActorFromRequest } from "../auth/plugin";
 import { generateLegalTopicsSchema } from "../agent/schemas";
 import { generateLegalTopicsService, validateLegalTopicsRateLimit } from "../agent/service";
-import { getRawLaudFile } from "../ingestion/repository";
+import { getPublishedLaudFile } from "../ingestion/repository";
 import { getPdfStream } from "../files/object-storage";
 
 export async function registerReportRoutes(app: FastifyInstance) {
@@ -143,21 +143,24 @@ export async function registerReportRoutes(app: FastifyInstance) {
       reply.header("cache-control", "private, no-store");
       logReportDownloadRequested(report, actor);
 
-      const importedFile = await getRawLaudFile(report.id, actor.role);
-      if (importedFile) {
-        return reply
-          .header("content-type", "application/pdf")
-          .header("content-disposition", `attachment; filename="${importedFile.filename.replace(/[\r\n"]/gu, "_")}"`)
-          .send(await getPdfStream(importedFile.path));
-      }
+      const storedBytes = buildReportDownloadContent(report);
+      const importedFile = storedBytes ? null : await getPublishedLaudFile(report.id);
+      let file: Buffer | NodeJS.ReadableStream | null = storedBytes;
 
+      if (importedFile) {
+        try {
+          file = await getPdfStream(importedFile.path);
+        } catch {
+          return reply.code(503).send({ message: "Não foi possível acessar o PDF agora. Tente novamente." });
+        }
+      }
+      if (!file) return reply.code(410).send({ message: "Não há PDF disponível para este laudo." });
+
+      const filename = (importedFile?.filename ?? report.file.originalFilename ?? `${report.id}.pdf`).replace(/[\r\n"]/gu, "_");
       return reply
         .header("content-type", "application/pdf")
-        .header(
-          "content-disposition",
-          `attachment; filename="${report.file.originalFilename ?? `${report.id}.pdf`}"`
-        )
-        .send(buildReportDownloadContent(report));
+        .header("content-disposition", `attachment; filename="${filename}"`)
+        .send(file);
     }
   );
 

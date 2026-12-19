@@ -447,3 +447,14 @@ export async function getRawLaudFile(id: string, role: "admin" | "reviewer" | "c
   );
   return result.rows[0] ?? null;
 }
+
+export async function getPublishedLaudFile(reportId: string) {
+  const result = await queryDatabase<{ path: string; filename: string }>(
+    `SELECT COALESCE(searchable_pdf_path, archived_path) AS path, original_filename AS filename
+     FROM raw_laud_documents
+     WHERE commercial_report_id = $1 AND commercial_status = 'published'
+       AND approval_status = 'approved' AND extraction_status = 'done'`,
+    [reportId]
+  );
+  return result.rows[0] ?? null;
+}

@@ -2,36 +2,42 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { verifyEmail } from "../../lib/api-client";
+import { AuthFrame, authButton } from "./auth-frame";
 
 export function VerifyEmailScreen() {
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token");
-  const [message, setMessage] = useState("Confirmando seu email...");
+  const token = useSearchParams().get("token");
+  const validToken = typeof token === "string" && /^[a-f0-9]{64}$/i.test(token);
+  const [status, setStatus] = useState<"ready" | "pending" | "success">("ready");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!token) {
-      setError("Link de confirmação incompleto.");
-      return;
+  async function confirm() {
+    if (!validToken || status !== "ready") return;
+    setStatus("pending");
+    setError(null);
+    try {
+      await verifyEmail(token);
+      setStatus("success");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Não foi possível confirmar o e-mail.");
+      setStatus("ready");
     }
-
-    verifyEmail(token)
-      .then((result) => setMessage(result.message))
-      .catch((verificationError) => {
-        setError(verificationError instanceof Error ? verificationError.message : "Não foi possível confirmar o email.");
-      });
-  }, [token]);
+  }
 
   return (
-    <main className="min-h-screen bg-surface-cream px-6 py-10 text-ink-charcoal">
-      <section className="mx-auto max-w-xl rounded-[32px] border border-border-muted bg-white p-8 text-center shadow-panel">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-bordeaux-soft">Confirmação de conta</p>
-        <h1 className="mt-3 font-serif text-4xl text-bordeaux">{error ? "Link inválido" : "Email confirmado"}</h1>
-        <p className={`mt-5 text-sm leading-7 ${error ? "text-danger-wine" : "text-ink-charcoal/75"}`}>{error ?? message}</p>
-        <Link className="mt-7 inline-flex rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white" href="/login">Ir para o login</Link>
-      </section>
-    </main>
+    <AuthFrame
+      title={status === "success" ? "E-mail confirmado" : validToken ? "Confirme seu e-mail" : "Link de confirmação inválido"}
+      description={status === "success" ? "Agora você já pode entrar na sua conta." : validToken
+        ? "Confirme o endereço de e-mail para liberar o acesso à sua conta."
+        : "Abra o link completo que você recebeu no e-mail de cadastro."}
+    >
+      {error && <p role="alert" className="mb-4 text-sm text-danger-wine">{error}</p>}
+      {status !== "success" && validToken ? (
+        <button className={authButton} type="button" disabled={status === "pending"} onClick={() => void confirm()}>
+          {status === "pending" ? "Confirmando…" : "Confirmar e-mail"}
+        </button>
+      ) : <Link className={authButton} href="/login">Ir para o login</Link>}
+    </AuthFrame>
   );
 }

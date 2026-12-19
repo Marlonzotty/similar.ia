@@ -130,13 +130,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_raw_laud_documents_commercial_report
   ON raw_laud_documents(commercial_report_id)
   WHERE commercial_report_id IS NOT NULL;
 
-UPDATE raw_laud_documents
-   SET commercial_report_id = id::TEXT,
-       commercial_status = 'published',
-       commercial_credit_cost = COALESCE(commercial_credit_cost, 1),
-       updated_at = NOW()
- WHERE approval_status = 'approved'
-   AND commercial_report_id IS NULL;
+-- A aprovação da importação não publica laudos no catálogo comercial.
 
 CREATE TABLE IF NOT EXISTS app_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

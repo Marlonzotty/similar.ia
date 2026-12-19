@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { BookOpenTextIcon } from "@phosphor-icons/react/dist/csr/BookOpenText";
 import { BriefcaseIcon } from "@phosphor-icons/react/dist/csr/Briefcase";
@@ -12,7 +12,7 @@ import { FunnelSimpleIcon } from "@phosphor-icons/react/dist/csr/FunnelSimple";
 import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
 import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
-import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
@@ -53,7 +53,7 @@ const sectionIcons = {
   documents: FileTextIcon,
   "message-templates": ChatCircleDotsIcon,
   "social-posts": CalendarDotsIcon,
-  prompts: SparkleIcon,
+  prompts: TerminalWindowIcon,
   playbook: BookOpenTextIcon
 } satisfies Record<CrmSection, typeof FileTextIcon>;
 
@@ -127,9 +127,9 @@ function optionsFrom(labels: Record<string, string>) {
 const sectionConfigs: SectionConfig[] = [
   {
     section: "leads",
-    label: "CRM",
+    label: "Leads",
     description:
-      "Pipeline de leads: cadastre o primeiro contato e acompanhe os follow-ups para nenhum lead esfriar.",
+      "Registre novos contatos e acompanhe o retorno a cada pessoa.",
     tableFields: ["name", "phone", "practiceArea", "source", "followUpStage", "lastContactAt"],
     fields: [
       { name: "name", label: "Nome", type: "text" },
@@ -162,7 +162,7 @@ const sectionConfigs: SectionConfig[] = [
     section: "processes",
     label: "Processos",
     description:
-      "Processos em andamento: tribunal, número, fase processual e prazo de manifestação sempre à mão.",
+      "Acompanhe a fase, o tribunal e os prazos de cada processo.",
     tableFields: ["clientName", "court", "caseNumber", "phase", "responseDeadline", "status"],
     fields: [
       { name: "clientName", label: "Nome do cliente", type: "text" },
@@ -278,20 +278,33 @@ export function CrmScreen() {
   const [canWrite, setCanWrite] = useState(false);
   const [fileBusy, setFileBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadVersion = useRef(0);
+  const formHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (formOpen) formHeading.current?.focus();
+  }, [activeSection, editingId, formOpen]);
 
 
   const loadItems = useCallback(async (section: SectionConfig) => {
+    const currentVersion = ++loadVersion.current;
     const token = getStoredSessionToken();
     setLoading(true);
+    setLoadFailed(false);
     setError(null);
 
     try {
       const response = await listCrmItems(section.section, token);
-      setItems(response.items);
+      if (currentVersion === loadVersion.current) setItems(response.items);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os dados.");
+      if (currentVersion === loadVersion.current) {
+        setLoadFailed(true);
+        setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os dados.");
+      }
     } finally {
-      setLoading(false);
+      if (currentVersion === loadVersion.current) setLoading(false);
     }
   }, []);
 
@@ -335,6 +348,7 @@ export function CrmScreen() {
       else await createCrmItem(activeSection.section, body, token);
       setFeedback(editingId ? "Alterações salvas." : "Registro criado com sucesso.");
       setEditingId(null);
+      setFormOpen(false);
       setFormValues({});
       await loadItems(activeSection);
     } catch (saveError) {
@@ -348,10 +362,13 @@ export function CrmScreen() {
     const next = sectionConfigs.find((entry) => entry.section === section);
     if (!next) return;
     if (next !== activeSection) {
+      ++loadVersion.current;
+      setLoadFailed(false);
       setItems([]);
       setLoading(true);
     }
     setActiveSection(next);
+    setFormOpen(false);
     setEditingId(null);
     setFormValues(initial);
     setFeedback(null);
@@ -363,12 +380,12 @@ export function CrmScreen() {
     setFormValues(Object.fromEntries(activeSection.fields.map(({ name }) => [name, String(item[name] ?? "")])));
     setFeedback(null);
     setError(null);
-    document.getElementById("crm-entry-heading")?.scrollIntoView({ block: "center" });
+    setFormOpen(true);
   }
 
   function handoff(section: CrmSection, initial: Record<string, string> = {}) {
     openSection(section, initial);
-    document.getElementById("crm-entry-heading")?.scrollIntoView({ block: "center" });
+    setFormOpen(true);
   }
 
   async function handleFile(item: CrmItem, file?: File) {
@@ -399,19 +416,18 @@ export function CrmScreen() {
 
   return (
     <AppShell
-      description="CRM do escritório: leads, clientes, processos, documentos, mensagens, redes sociais, prompts e o playbook do escritório inteligente."
-      eyebrow="Área do escritório"
+      description="Acompanhe os contatos, clientes e processos do seu escritório."
       title="CRM do escritório"
     >
-      <nav aria-label="Seções do CRM" className="flex flex-wrap gap-2">
+      <nav aria-label="Seções do CRM" className="grid grid-cols-2 gap-1 border-b border-border-muted pb-3 sm:grid-cols-4 lg:flex lg:flex-wrap">
         {sectionConfigs.map((config) => {
           const Icon = sectionIcons[config.section];
           return <button
             key={config.section}
             className={
               config.section === activeSection.section
-                ? "inline-flex min-h-10 items-center gap-2 rounded-full bg-bordeaux px-3 py-2 text-sm font-semibold text-white"
-                : "inline-flex min-h-10 items-center gap-2 rounded-full border border-border-muted bg-surface-warm/60 px-3 py-2 text-sm font-semibold text-bordeaux hover:bg-surface-warm"
+                ? "inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md bg-bordeaux px-3 py-2 text-left text-sm font-semibold text-white"
+                : "inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-bordeaux hover:bg-white"
             }
             onClick={() => openSection(config.section)}
             type="button"
@@ -424,34 +440,43 @@ export function CrmScreen() {
         })}
       </nav>
 
-      <p className="mt-4 text-sm leading-6 text-ink-charcoal/80">{activeSection.description}</p>
+      <div className="mt-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-serif text-2xl text-bordeaux">{activeSection.label}</h2>
+          <p className="mt-1 text-sm leading-6 text-ink-charcoal/80">{activeSection.description}</p>
+        </div>
+        {canWrite && !formOpen && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
+          disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
+          <PlusIcon aria-hidden="true" size={18} /> Novo registro
+        </button>}
+      </div>
 
       {error ? (
         <div className="mt-6">
-          <StatePanel description={error} title="Algo não saiu como esperado" />
+          <StatePanel description={error} title={loadFailed ? "Não foi possível carregar os registros" : "Não foi possível concluir a ação"} tone="danger" action={loadFailed && <button type="button" className="font-semibold underline" onClick={() => void loadItems(activeSection)}>Tentar novamente</button>} />
         </div>
       ) : null}
       {feedback ? (
-        <p className="mt-4 rounded-2xl bg-success-deep/12 px-4 py-3 text-sm font-semibold text-success-deep">
+        <p role="status" className="mt-4 border-l-2 border-success-deep px-3 py-2 text-sm font-semibold text-success-deep">
           {feedback}
         </p>
       ) : null}
 
-      {canWrite ? (
+      {canWrite && formOpen ? (
         <form
-          className="mt-6 grid gap-3 rounded-[28px] border border-border-muted bg-surface-warm/80 p-5 md:grid-cols-2"
+          className="mt-5 grid gap-4 rounded-lg border border-border-muted bg-white p-4 sm:p-5 md:grid-cols-2"
           onSubmit={handleSubmit}
         >
-          <h2 id="crm-entry-heading" className="font-serif text-lg uppercase tracking-tight text-bordeaux md:col-span-2">
+          <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl text-bordeaux md:col-span-2">
             {editingId ? "Editar registro" : "Novo registro"}
-          </h2>
+          </h3>
           {activeSection.section === "documents" && <p className="text-sm md:col-span-2">Crie o registro e anexe o arquivo na linha do documento. PDF, PNG, JPG ou DOCX, até 15 MB.</p>}
           {activeSection.fields.map((field) => (
             <label key={field.name} className={field.type === "textarea" ? "grid gap-1 text-sm md:col-span-2" : "grid gap-1 text-sm"}>
               <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
               {field.type === "textarea" ? (
                 <textarea
-                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   placeholder={field.placeholder}
                   rows={3}
@@ -460,7 +485,7 @@ export function CrmScreen() {
               ) : field.type === "select" ? (
                 <select
                   aria-label={field.label}
-                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   value={formValues[field.name] ?? ""}
                 >
@@ -473,7 +498,7 @@ export function CrmScreen() {
                 </select>
               ) : (
                 <input
-                  className="min-w-0 rounded-2xl border border-border-muted bg-white px-4 py-3 text-sm"
+                  className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
                   min={field.type === "number" ? 0 : undefined}
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   placeholder={field.placeholder}
@@ -486,33 +511,33 @@ export function CrmScreen() {
           ))}
           <div className="md:col-span-2">
             <button
-              className="inline-flex items-center gap-2 rounded-full bg-bordeaux px-6 py-3 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               disabled={saving}
               type="submit"
             >
               {editingId ? <PencilSimpleIcon aria-hidden="true" size={18} /> : <PlusIcon aria-hidden="true" size={18} />}
               {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Adicionar"}
             </button>
-            {editingId && <button type="button" disabled={saving} className="ml-3 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar edição</button>}
+            <button type="button" disabled={saving} className="ml-3 min-h-11 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar</button>
           </div>
         </form>
-      ) : (
+      ) : !canWrite ? (
         <p className="mt-6 rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3 text-sm text-ink-charcoal/70">
           Entre na sua conta para acessar seu CRM.
         </p>
-      )}
+      ) : null}
 
-      <section className="mt-6 overflow-x-auto rounded-[28px] border border-border-muted bg-white">
+      {canWrite && !loadFailed && <section className="mt-5 overflow-x-auto rounded-lg border border-border-muted bg-white">
         {loading ? (
           <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
         ) : items.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
-            Nenhum registro por aqui ainda. {canWrite ? "Use o formulário acima para começar." : ""}
+            Nenhum registro nesta seção.
           </p>
         ) : (
           <table role="table" className="block w-full text-left text-sm md:table md:min-w-[640px]">
             <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
-              <tr role="row" className="border-b border-border-muted text-xs uppercase tracking-[0.16em] text-ink-charcoal/60">
+              <tr role="row" className="border-b border-border-muted text-xs text-ink-charcoal/75">
                 {activeSection.tableFields.map((field) => (
                   <th role="columnheader" key={field} className="px-4 py-3 font-semibold">
                     {fieldLabels[field] ?? field}
@@ -567,7 +592,7 @@ export function CrmScreen() {
             </tbody>
           </table>
         )}
-      </section>
+      </section>}
     </AppShell>
   );
 }
