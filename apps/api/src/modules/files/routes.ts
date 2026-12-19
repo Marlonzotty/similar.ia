@@ -43,7 +43,7 @@ export async function registerFileRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: "PDF size does not match uploaded content" });
       }
 
-      const result = attachReportFileService(
+      const result = await attachReportFileService(
         params.id,
         {
           filename: input.filename,
@@ -58,6 +58,9 @@ export async function registerFileRoutes(app: FastifyInstance) {
         return reply.code(404).send({ message: "Report not found" });
       }
 
+      if (result.kind === "missing_file") return reply.code(400).send({ message: "Selecione o PDF para anexar." });
+      if (result.kind === "file_flagged") return reply.code(422).send({ message: "O PDF foi bloqueado pela verificação de segurança." });
+      if (result.kind === "storage_unavailable") return reply.code(503).send({ message: "Não foi possível guardar o PDF. O laudo não foi alterado." });
       return reply.code(201).send(result.file);
     }
   );

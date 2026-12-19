@@ -1,5 +1,8 @@
 import type { Report } from "@similiaria/domain";
 import { queryDatabase } from "../../db/client";
+import { env } from "../../config/env";
+import { appendMemoryAudit, createAuditEvent, type AuditInput } from "../audit/store";
+import { findEditorialReport, listEditorialReports, writeEditorialChange } from "./editorial-repository";
 
 const now = () => new Date().toISOString();
 
@@ -158,23 +161,34 @@ export async function hydrateImportedReports() {
   }
 }
 
-export function listReports() {
-  return Array.from(reports.values());
+export async function listReports() {
+  if (env.EDITORIAL_STORE !== "database") return Array.from(reports.values());
+  const merged = new Map(reports);
+  for (const report of await listEditorialReports()) merged.set(report.id, report);
+  return Array.from(merged.values());
 }
 
-export function getReportById(id: string) {
-  return reports.get(id) ?? null;
+export async function getReportForEdit(id: string) {
+  const stored = env.EDITORIAL_STORE === "database" ? await findEditorialReport(id) : null;
+  if (stored) return { report: stored.snapshot, version: stored.version, objectKey: stored.pdf_object_key };
+  const report = reports.get(id);
+  return report ? { report, version: null, objectKey: null } : null;
 }
 
-export function saveReport(report: Report) {
-  reports.set(report.id, report);
-  return report;
+export async function getReportById(id: string) {
+  return (await getReportForEdit(id))?.report ?? null;
+}
+
+export async function saveReport(report: Report, version: number | null, audit: AuditInput, objectKey?: string) {
+  const event = createAuditEvent(audit);
+  if (env.EDITORIAL_STORE === "database") await writeEditorialChange(report, version, event, objectKey);
+  else {
+    reports.set(report.id, report);
+    appendMemoryAudit(event);
+  }
 }
 
 export function resetReportsStore() {
   reports.clear();
-
-  for (const [id, report] of buildSeedReports()) {
-    reports.set(id, report);
-  }
+  for (const [id, report] of buildSeedReports()) reports.set(id, report);
 }

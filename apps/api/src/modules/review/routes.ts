@@ -12,7 +12,7 @@ export async function registerReviewRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const body = reviewDecisionSchema.parse(request.body ?? {});
-      const result = transitionReportService(params.id, "submit_review", actor, body.note);
+      const result = await transitionReportService(params.id, "submit_review", actor, body.note);
 
       if (result.kind === "not_found") {
         return reply.code(404).send({ message: "Report not found" });
@@ -33,7 +33,7 @@ export async function registerReviewRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const body = reviewDecisionSchema.parse(request.body ?? {});
-      const result = transitionReportService(
+      const result = await transitionReportService(
         params.id,
         "request_complement",
         actor,
@@ -59,7 +59,7 @@ export async function registerReviewRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const body = reviewDecisionSchema.parse(request.body ?? {});
-      const result = transitionReportService(params.id, "approve", actor, body.note);
+      const result = await transitionReportService(params.id, "approve", actor, body.note);
 
       if (result.kind === "not_found") {
         return reply.code(404).send({ message: "Report not found" });
@@ -80,7 +80,7 @@ export async function registerReviewRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const body = reviewDecisionSchema.parse(request.body ?? {});
-      const result = transitionReportService(params.id, "reject", actor, body.reason ?? body.note);
+      const result = await transitionReportService(params.id, "reject", actor, body.reason ?? body.note);
 
       if (result.kind === "not_found") {
         return reply.code(404).send({ message: "Report not found" });
@@ -101,7 +101,7 @@ export async function registerReviewRoutes(app: FastifyInstance) {
       const actor = getActorFromRequest(request);
       const params = z.object({ id: z.string() }).parse(request.params);
       const body = reviewDecisionSchema.parse(request.body ?? {});
-      const result = transitionReportService(params.id, "publish", actor, body.note);
+      const result = await transitionReportService(params.id, "publish", actor, body.note);
 
       if (result.kind === "not_found") {
         return reply.code(404).send({ message: "Report not found" });
