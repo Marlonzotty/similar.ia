@@ -27,6 +27,7 @@ import {
   type CrmItem,
   type CrmSection
 } from "../../lib/api-client";
+import { brasiliaDay, deadlineLabels, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, type DeadlineGroup } from "./workflows";
 
 type FieldType = "text" | "textarea" | "date" | "number" | "select";
 
@@ -171,6 +172,8 @@ const sectionConfigs: SectionConfig[] = [
       { name: "filedAt", label: "Data do ajuizamento", type: "date" },
       { name: "phase", label: "Fase processual", type: "text", placeholder: "Ex.: Inicial" },
       { name: "responseDeadline", label: "Prazo para manifestação", type: "date" },
+      { name: "deadlineSource", label: "Fonte do prazo", type: "text", placeholder: "Ex.: Intimação do tribunal, evento 12" },
+      { name: "deadlineOwner", label: "Responsável pelo prazo", type: "text", placeholder: "Ex.: Equipe do contencioso" },
       { name: "status", label: "Status", type: "select", options: optionsFrom(processStatusLabels) }
     ]
   },
@@ -189,7 +192,7 @@ const sectionConfigs: SectionConfig[] = [
     section: "message-templates",
     label: "Mensagens",
     description:
-      "Modelos de mensagens: follow-ups, primeiro contato, pós-reunião e respostas para objeções no WhatsApp.",
+      "Prepare mensagens de atendimento a partir de modelos. Revise o texto antes de copiar; o CRM não envia mensagens.",
     tableFields: ["category", "title", "content"],
     fields: [
       { name: "category", label: "Categoria", type: "select", options: optionsFrom(messageCategoryLabels) },
@@ -280,6 +283,53 @@ export function CrmScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [deadlineFilter, setDeadlineFilter] = useState<DeadlineGroup | "all">("all");
+  const [today, setToday] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const processView = activeSection.section === "processes";
+  const messageView = activeSection.section === "message-templates";
+  const documentView = activeSection.section === "documents";
+
+  useEffect(() => {
+    if (!processView) return;
+    const refresh = () => setToday(brasiliaDay());
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [processView]);
+
+  const processRows = useMemo(() => {
+    if (!processView || !today) return null;
+    const groups = Object.keys(deadlineLabels) as DeadlineGroup[];
+    const rows = items.map((item) => ({ item, group: processDeadline(item.responseDeadline, item.status, today) }));
+    rows.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)
+      || (String(a.item.responseDeadline ?? "")).localeCompare(String(b.item.responseDeadline ?? "")));
+    const counts = Object.fromEntries(groups.map((key) => [key, 0])) as Record<DeadlineGroup, number>;
+    for (const { group } of rows) counts[group] += 1;
+    return { rows, counts };
+  }, [items, processView, today]);
+
+  const visibleItems = processRows
+    ? processRows.rows.filter(({ group }) => deadlineFilter === "all" || group === deadlineFilter).map(({ item }) => item)
+    : items;
+
+  async function copyMessageDraft() {
+    const content = (formValues.content ?? "").trim();
+    if (!content || hasDraftPlaceholders(content)) return;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopyStatus("Rascunho copiado. Nenhuma mensagem foi enviada.");
+    } catch {
+      messageField.current?.focus();
+      messageField.current?.select();
+      setCopyStatus("Não foi possível copiar automaticamente. Copie o texto selecionado.");
+    }
+  }
   const loadVersion = useRef(0);
   const formHeading = useRef<HTMLHeadingElement>(null);
 
@@ -368,6 +418,8 @@ export function CrmScreen() {
       setLoading(true);
     }
     setActiveSection(next);
+    setDeadlineFilter("all");
+    setCopyStatus("");
     setFormOpen(false);
     setEditingId(null);
     setFormValues(initial);
@@ -376,6 +428,7 @@ export function CrmScreen() {
   }
 
   function editItem(item: CrmItem) {
+    setCopyStatus("");
     setEditingId(item.id);
     setFormValues(Object.fromEntries(activeSection.fields.map(({ name }) => [name, String(item[name] ?? "")])));
     setFeedback(null);
@@ -462,24 +515,70 @@ export function CrmScreen() {
         </p>
       ) : null}
 
+      {canWrite && !loading && !loadFailed && processRows && (
+        <div className="mt-5 border-y border-border-muted py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-charcoal/80">
+              <strong className="text-bordeaux">{processRows.counts.overdue} vencido(s)</strong>
+              {" · "}{processRows.counts.today} hoje{" · "}{processRows.counts.week} nos próximos 7 dias
+            </p>
+            <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              Filtrar por prazo
+              <select
+                className="min-h-11 max-w-full rounded-md border border-border-muted bg-white px-2 text-sm"
+                value={deadlineFilter}
+                onChange={(event) => setDeadlineFilter(event.target.value as DeadlineGroup | "all")}
+              >
+                <option value="all">Todos os processos</option>
+                {(Object.keys(deadlineLabels) as DeadlineGroup[]).map((key) => (
+                  <option key={key} value={key}>{deadlineLabels[key]} ({processRows.counts[key]})</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-ink-charcoal/75">
+            Alertas pela data cadastrada, em dias corridos e no horário de Brasília. Confira a data na fonte oficial; o CRM não calcula prazos judiciais.
+          </p>
+        </div>
+      )}
+      {canWrite && documentView && <p className="mt-4 text-sm text-ink-charcoal/80">
+        PDF, PNG, JPG ou DOCX, até 15 MB. Anexos do CRM ficam privados e não entram na busca de laudos nem passam por OCR.
+      </p>}
+      {canWrite && messageView && !formOpen && (
+        <div className="mt-4 flex flex-wrap gap-2" aria-label="Modelos para começar">
+          {messageDrafts.map(({ category, title, content }) => (
+            <button key={title} type="button" className="min-h-11 rounded-md border border-border-muted bg-white px-3 text-sm font-semibold text-bordeaux hover:underline"
+              disabled={saving || fileBusy} onClick={() => handoff("message-templates", { category, title, content })}>{title}</button>
+          ))}
+        </div>
+      )}
+
       {canWrite && formOpen ? (
         <form
           className="mt-5 grid gap-4 rounded-lg border border-border-muted bg-white p-4 sm:p-5 md:grid-cols-2"
           onSubmit={handleSubmit}
         >
           <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl text-bordeaux md:col-span-2">
-            {editingId ? "Editar registro" : "Novo registro"}
+            {editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
           </h3>
-          {activeSection.section === "documents" && <p className="text-sm md:col-span-2">Crie o registro e anexe o arquivo na linha do documento. PDF, PNG, JPG ou DOCX, até 15 MB.</p>}
+          {documentView && <p className="text-sm md:col-span-2">Salve o registro e use “Anexar arquivo” na lista.</p>}
+          {messageView && <p className="text-sm md:col-span-2">
+            Preencha os campos entre colchetes antes de copiar. Só salve se quiser guardar um modelo reutilizável e não inclua dados pessoais nele.
+          </p>}
           {activeSection.fields.map((field) => (
             <label key={field.name} className={field.type === "textarea" ? "grid gap-1 text-sm md:col-span-2" : "grid gap-1 text-sm"}>
               <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
               {field.type === "textarea" ? (
                 <textarea
+                  aria-label={field.label}
                   className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
-                  onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                  onChange={(event) => {
+                    if (messageView) setCopyStatus("");
+                    setFormValues((current) => ({ ...current, [field.name]: event.target.value }));
+                  }}
+                  ref={messageView && field.name === "content" ? messageField : undefined}
                   placeholder={field.placeholder}
-                  rows={3}
+                  rows={messageView ? 5 : 3}
                   value={formValues[field.name] ?? ""}
                 />
               ) : field.type === "select" ? (
@@ -509,17 +608,21 @@ export function CrmScreen() {
               )}
             </label>
           ))}
-          <div className="md:col-span-2">
+          <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+            {messageView && <button type="button" className="min-h-11 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white disabled:opacity-50"
+              disabled={saving || !(formValues.content ?? "").trim() || hasDraftPlaceholders(formValues.content ?? "")}
+              onClick={() => void copyMessageDraft()}>Copiar rascunho</button>}
             <button
-              className="inline-flex items-center gap-2 rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              className={messageView ? "min-h-11 rounded-md border border-border-muted px-3 text-sm font-semibold text-bordeaux disabled:opacity-60" : "inline-flex items-center gap-2 rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"}
               disabled={saving}
               type="submit"
             >
-              {editingId ? <PencilSimpleIcon aria-hidden="true" size={18} /> : <PlusIcon aria-hidden="true" size={18} />}
-              {saving ? "Salvando…" : editingId ? "Salvar alterações" : "Adicionar"}
+              {!messageView && (editingId ? <PencilSimpleIcon aria-hidden="true" size={18} /> : <PlusIcon aria-hidden="true" size={18} />)}
+              {saving ? "Salvando…" : editingId ? "Salvar alterações" : messageView ? "Salvar como modelo" : "Adicionar"}
             </button>
-            <button type="button" disabled={saving} className="ml-3 min-h-11 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar</button>
+            <button type="button" disabled={saving} className="min-h-11 text-sm text-bordeaux underline" onClick={() => openSection(activeSection.section)}>Cancelar</button>
           </div>
+          {messageView && copyStatus && <p role="status" className="text-sm font-medium text-bordeaux md:col-span-2">{copyStatus}</p>}
         </form>
       ) : !canWrite ? (
         <p className="mt-6 rounded-2xl border border-border-muted bg-surface-warm/60 px-4 py-3 text-sm text-ink-charcoal/70">
@@ -530,9 +633,9 @@ export function CrmScreen() {
       {canWrite && !loadFailed && <section className="mt-5 overflow-x-auto rounded-lg border border-border-muted bg-white">
         {loading ? (
           <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
-        ) : items.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
-            Nenhum registro nesta seção.
+            {processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
           </p>
         ) : (
           <table role="table" className="block w-full text-left text-sm md:table md:min-w-[640px]">
@@ -547,7 +650,7 @@ export function CrmScreen() {
               </tr>
             </thead>
             <tbody role="rowgroup" className="block md:table-row-group">
-              {items.map((item) => (
+              {visibleItems.map((item) => (
                 <tr role="row" key={item.id} className="block border-b border-border-muted/60 py-2 align-top last:border-0 md:table-row md:py-0">
                   {activeSection.tableFields.map((field) => (
                     <td role="cell" key={field} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 break-words px-4 py-2 md:table-cell md:py-3">
@@ -570,6 +673,18 @@ export function CrmScreen() {
                             </label>
                           )}
                         </div>
+                      ) : processView && field === "responseDeadline" ? (
+                        <div className="grid gap-1">
+                          <span>{displayCrmDate(item[field])}</span>
+                          {typeof item.deadlineSource === "string" && item.deadlineSource && <span className="text-xs">Fonte: {item.deadlineSource}</span>}
+                          {typeof item.deadlineOwner === "string" && item.deadlineOwner && <span className="text-xs">Responsável: {item.deadlineOwner}</span>}
+                          {today && item.status !== "concluido" && displayCrmDate(item[field]) !== "—" && (() => {
+                            const group = processDeadline(item[field], item.status, today);
+                            if (group === "overdue") return <span className="text-xs font-semibold text-bordeaux">Vencido</span>;
+                            if (group === "today") return <span className="text-xs font-semibold text-bordeaux">Vence hoje</span>;
+                            return null;
+                          })()}
+                        </div>
                       ) : formatCell(field, item[field])}
                       </div>
                     </td>
@@ -578,6 +693,10 @@ export function CrmScreen() {
                     <td role="cell" className="block px-4 py-2 md:table-cell md:py-3">
                       <div className="grid gap-2 text-bordeaux">
                         <button type="button" disabled={saving || fileBusy} onClick={() => editItem(item)} className={rowActionClass}><PencilSimpleIcon aria-hidden="true" size={17} />Editar</button>
+                        {messageView && <button type="button" disabled={saving || fileBusy} className={rowActionClass}
+                          onClick={() => handoff("message-templates", { category: String(item.category ?? ""), title: String(item.title ?? ""), content: String(item.content ?? "") })}>
+                          <ChatCircleDotsIcon aria-hidden="true" size={17} />Preparar rascunho
+                        </button>}
                         {activeSection.section === "leads" && <button type="button" className={rowActionClass} onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar cadastro do cliente</button>}
                         {activeSection.section === "clients" && <>
                           <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>

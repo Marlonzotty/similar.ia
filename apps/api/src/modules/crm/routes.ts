@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { CRM_DOCUMENT_MAX_BYTES, CRM_DOCUMENT_MIME_BY_EXTENSION, crmDocumentMimeForFilename } from "@similiaria/domain";
 import { crmStore } from "./store";
 import { getActorFromRequest } from "../auth/plugin";
 import { deleteUnattachedCrmObject, getCrmObjectStream, isObjectStoragePath, putCrmObject } from "../files/object-storage";
@@ -77,16 +78,16 @@ function registerCrud(app: FastifyInstance, config: CrudConfig) {
 }
 
 const DOCUMENT_MIME_TYPES = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  CRM_DOCUMENT_MIME_BY_EXTENSION.pdf,
+  CRM_DOCUMENT_MIME_BY_EXTENSION.png,
+  CRM_DOCUMENT_MIME_BY_EXTENSION.jpg,
+  CRM_DOCUMENT_MIME_BY_EXTENSION.docx
 ] as const;
 
 const uploadDocumentFileSchema = z.object({
   filename: z.string().min(1).max(255).refine((value) => !/[\r\n"]/u.test(value), "Invalid filename"),
   mimeType: z.enum(DOCUMENT_MIME_TYPES),
-  sizeBytes: z.number().int().positive().max(15 * 1024 * 1024),
+  sizeBytes: z.number().int().positive().max(CRM_DOCUMENT_MAX_BYTES),
   contentBase64: z.string().min(1).max(21 * 1024 * 1024)
 });
 
@@ -110,18 +111,6 @@ function decodeDocumentFile(mimeType: (typeof DOCUMENT_MIME_TYPES)[number], cont
   }
 
   return bytes;
-}
-
-function contentTypeForFilename(filename: string) {
-  const extension = filename.toLowerCase().split(".").pop() ?? "";
-  const byExtension: Record<string, string> = {
-    pdf: "application/pdf",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  };
-  return byExtension[extension] ?? "application/octet-stream";
 }
 
 function filenameFromObjectPath(path: string) {
@@ -209,6 +198,9 @@ export async function registerCrmRoutes(app: FastifyInstance) {
       if (document.fileUrl) return reply.code(409).send({ message: "Este documento já tem um arquivo." });
 
       const input = uploadDocumentFileSchema.parse(request.body ?? {});
+      if (crmDocumentMimeForFilename(input.filename) !== input.mimeType) {
+        return reply.code(400).send({ message: "A extensão do arquivo não corresponde ao tipo informado" });
+      }
       const bytes = decodeDocumentFile(input.mimeType, input.contentBase64);
 
       if (!bytes) {
@@ -270,7 +262,7 @@ export async function registerCrmRoutes(app: FastifyInstance) {
 
       const filename = filenameFromObjectPath(document.fileUrl);
       return reply
-        .header("content-type", contentTypeForFilename(filename))
+        .header("content-type", crmDocumentMimeForFilename(filename) ?? "application/octet-stream")
         .header("cache-control", "private, no-store")
         .header("x-content-type-options", "nosniff")
         .header("access-control-expose-headers", "Content-Disposition")

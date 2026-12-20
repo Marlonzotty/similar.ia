@@ -1,6 +1,7 @@
 "use client";
 
 import { clearStoredSession, getStoredSessionToken, type SessionUser } from "./auth";
+import { CRM_DOCUMENT_MAX_BYTES, CRM_DOCUMENT_MIME_BY_EXTENSION, crmDocumentMimeForFilename } from "@similiaria/domain";
 import type { LegalTopicsResponse, ReportDetail, SearchFilters, SearchResultItem } from "@similiaria/domain";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3333";
@@ -441,14 +442,7 @@ export async function updateCrmItem(section: CrmSection, id: string, body: Recor
   return request<CrmItem>(`/api/v1/crm/${section}/${id}`, { method: "PATCH", body, token });
 }
 
-const CRM_DOCUMENT_MIME_TYPES = new Set([
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-]);
-
-export const CRM_DOCUMENT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx";
+export const CRM_DOCUMENT_ACCEPT = Object.keys(CRM_DOCUMENT_MIME_BY_EXTENSION).map((extension) => `.${extension}`).join(",");
 
 function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
@@ -461,19 +455,23 @@ function bytesToBase64(bytes: Uint8Array) {
 }
 
 export async function uploadCrmDocumentFile(id: string, file: File, token: string | null) {
-  if (!CRM_DOCUMENT_MIME_TYPES.has(file.type)) {
-    throw new Error("Tipo de arquivo não suportado. Use PDF, PNG, JPG ou DOCX.");
+  const mimeType = crmDocumentMimeForFilename(file.name);
+  if (!mimeType) throw new Error("Tipo de arquivo não suportado. Use PDF, PNG, JPG ou DOCX.");
+  if (file.type && file.type !== "application/octet-stream" && file.type !== mimeType) {
+    throw new Error("A extensão do arquivo não corresponde ao formato. Confira o original e tente novamente.");
   }
-  if (file.size > 15 * 1024 * 1024) {
-    throw new Error("Arquivo maior que 15 MB.");
-  }
+  if (file.size === 0) throw new Error("O arquivo está vazio.");
+  if (file.size > CRM_DOCUMENT_MAX_BYTES) throw new Error("Arquivo maior que 15 MB.");
 
+  if (mimeType === "application/pdf" && await file.slice(0, 5).text() !== "%PDF-") {
+    throw new Error("O arquivo não começa com um cabeçalho PDF válido. Confira o original.");
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   return request<CrmItem>(`/api/v1/crm/documents/${id}/file`, {
     method: "POST",
     body: {
       filename: file.name,
-      mimeType: file.type,
+      mimeType,
       sizeBytes: file.size,
       contentBase64: bytesToBase64(bytes)
     },
