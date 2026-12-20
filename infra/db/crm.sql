@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS crm_processes (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Metadados opcionais de prazos; preserva registros existentes.
+ALTER TABLE crm_processes
+  ADD COLUMN IF NOT EXISTS deadline_source VARCHAR(300),
+  ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR(120);
+
 CREATE INDEX IF NOT EXISTS idx_crm_processes_status ON crm_processes(status);
 
 CREATE TABLE IF NOT EXISTS crm_client_documents (

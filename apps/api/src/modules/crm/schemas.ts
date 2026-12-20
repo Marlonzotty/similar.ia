@@ -46,6 +46,8 @@ export const createProcessSchema = z.object({
   filedAt: optionalDate,
   phase: z.string().trim().max(200).default(""),
   responseDeadline: optionalDate,
+  deadlineSource: z.string().trim().max(300).default(""),
+  deadlineOwner: z.string().trim().max(120).default(""),
   status: z.enum(crmProcessStatusValues).default("em_andamento")
 });
 export const updateProcessSchema = createProcessSchema.partial();

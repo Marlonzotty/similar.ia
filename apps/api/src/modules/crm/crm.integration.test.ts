@@ -209,6 +209,15 @@ test("documentos: upload e download exigem o dono do registro", async () => {
   });
   assert.equal(invalidUpload.statusCode, 400);
 
+  const mismatchedUpload = await ownerAgain.app.inject({
+    method: "POST",
+    url: `/api/v1/crm/documents/${documentId}/file`,
+    headers: ownerAgainAuth,
+    payload: { ...payload, filename: "doc.jpg" }
+  });
+  assert.equal(mismatchedUpload.statusCode, 400);
+  assert.match(mismatchedUpload.json().message, /extensão/);
+
   const noStorageUpload = await ownerAgain.app.inject({
     method: "POST",
     url: `/api/v1/crm/documents/${documentId}/file`,
@@ -278,4 +287,26 @@ test("metadados de documento nao aceitam referencias de armazenamento", async ()
     });
     assert.equal(unexpected.statusCode, 400);
   } finally { await app.close(); }
+});
+
+test("processos guardam fonte e responsável opcionais junto do prazo", async (t) => {
+  const { app, token } = await login("admin@similiaria.local", "admin123");
+  t.after(() => app.close());
+  const headers = { authorization: `Bearer ${token}` };
+  const url = "/api/v1/crm/processes";
+  const created = await app.inject({
+    method: "POST", url, headers,
+    payload: { clientName: "Cliente fictício", responseDeadline: "2027-01-04", deadlineSource: "Intimação 12", deadlineOwner: "Contencioso" }
+  });
+  assert.equal(created.statusCode, 201);
+  const id = created.json().id;
+  const updated = await app.inject({
+    method: "PATCH", url: `${url}/${id}`, headers, payload: { deadlineOwner: "" }
+  });
+  assert.equal(updated.statusCode, 200);
+  const list = await app.inject({ method: "GET", url, headers });
+  const [item] = list.json().items;
+  assert.equal(item.responseDeadline, "2027-01-04");
+  assert.equal(item.deadlineSource, "Intimação 12");
+  assert.equal(item.deadlineOwner, "");
 });

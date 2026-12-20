@@ -310,6 +310,8 @@ export type CrmProcess = {
   filedAt: string | null;
   phase: string;
   responseDeadline: string | null;
+  deadlineSource: string;
+  deadlineOwner: string;
   status: CrmProcessStatus;
   createdAt: string;
   updatedAt: string;
@@ -409,3 +411,21 @@ export type CrmPlaybookStep = {
   createdAt: string;
   updatedAt: string;
 };
+
+export const CRM_DOCUMENT_MIME_BY_EXTENSION = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+} as const;
+
+export const CRM_DOCUMENT_MAX_BYTES = 15 * 1024 * 1024;
+
+export function crmDocumentMimeForFilename(filename: string) {
+  const match = /\.([a-z]+)$/i.exec(filename.toLowerCase());
+  const extension = match?.[1];
+  return extension && Object.hasOwn(CRM_DOCUMENT_MIME_BY_EXTENSION, extension)
+    ? CRM_DOCUMENT_MIME_BY_EXTENSION[extension as keyof typeof CRM_DOCUMENT_MIME_BY_EXTENSION]
+    : null;
+}

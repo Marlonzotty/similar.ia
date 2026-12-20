@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "refine/home-escritorio-auditoria": false
+      "refine/home-escritorio-auditoria": false,
+      "feat/crm-rotinas-escritorio": false
     }
   }
 }

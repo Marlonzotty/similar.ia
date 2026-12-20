@@ -146,6 +146,8 @@ const processFromRow = (row: Row): CrmProcess =>
     filedAt: toIsoDate(row.filed_at),
     phase: row.phase ?? "",
     responseDeadline: toIsoDate(row.response_deadline),
+    deadlineSource: row.deadline_source ?? "",
+    deadlineOwner: row.deadline_owner ?? "",
     status: row.status
   });
 
@@ -288,6 +290,8 @@ export const dbCrmStore: CrmStore = {
       filedAt: "filed_at",
       phase: "phase",
       responseDeadline: "response_deadline",
+      deadlineSource: "deadline_source",
+      deadlineOwner: "deadline_owner",
       status: "status"
     },
     fromRow: processFromRow
