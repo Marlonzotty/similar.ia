@@ -16,6 +16,7 @@ import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
 import { SocialPlanner } from "./social-planner";
+import { PromptLibrary } from "./prompt-library";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
 import { getStoredSessionToken } from "../../lib/auth";
@@ -224,12 +225,12 @@ const sectionConfigs: SectionConfig[] = [
   {
     section: "prompts",
     label: "Prompts de IA",
-    description: "Prompts prontos para usar em IA: legendas, posts e ideias para as redes sociais do escritório.",
+    description: "Biblioteca de modelos jurídicos e prompts personalizados, com prévia e cópia local.",
     tableFields: ["title", "purpose", "content"],
     fields: [
-      { name: "title", label: "Título", type: "text" },
-      { name: "purpose", label: "Para que serve", type: "text", placeholder: "Ex.: Escrever legenda de post" },
-      { name: "content", label: "Prompt", type: "textarea" }
+      { name: "title", label: "Título", type: "text", maxLength: 300 },
+      { name: "purpose", label: "Para que serve", type: "text", placeholder: "Ex.: Organizar cronologia do caso", maxLength: 300 },
+      { name: "content", label: "Prompt", type: "textarea", maxLength: 5000, placeholder: "Use {{campo}} para criar campos preenchíveis" }
     ]
   },
   {
@@ -306,6 +307,7 @@ export function CrmScreen() {
   const clientView = activeSection.section === "clients";
   const processView = activeSection.section === "processes";
   const messageView = activeSection.section === "message-templates";
+  const promptView = activeSection.section === "prompts";
   const documentView = activeSection.section === "documents";
   const linkedView = processView || documentView;
 
@@ -569,7 +571,7 @@ export function CrmScreen() {
         </div>
         {canWrite && !formOpen && activeSection.section !== "social-posts" && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
           disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
-          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : clientView ? "Novo cliente" : "Novo registro"}
+          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : clientView ? "Novo cliente" : promptView ? "Novo modelo" : "Novo registro"}
         </button>}
       </div>
 
@@ -724,10 +726,11 @@ export function CrmScreen() {
           onSubmit={handleSubmit}
         >
           <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl text-bordeaux md:col-span-2">
-            {clientView ? (editingId ? "Editar cliente" : "Novo cliente") : leadView ? (editingId ? "Editar lead" : "Novo lead") : editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
+            {clientView ? (editingId ? "Editar cliente" : "Novo cliente") : leadView ? (editingId ? "Editar lead" : "Novo lead") : promptView ? (editingId ? "Editar modelo" : "Novo modelo de prompt") : editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
           </h3>
           {leadView && <p className="text-sm md:col-span-2">Preencha o próximo retorno e a ação que deseja realizar. A etapa é atualizada por você; concluir não converte o lead em cliente automaticamente.</p>}
           {documentView && <p className="text-sm md:col-span-2">Salve o registro e use “Anexar arquivo” na lista.</p>}
+          {promptView && <p className="text-sm md:col-span-2">Use campos como {"{{contexto}}"} para criar um modelo reutilizável. Não guarde dados de clientes no modelo.</p>}
           {messageView && <p className="text-sm md:col-span-2">
             Preencha os campos entre colchetes antes de copiar. Só salve se quiser guardar um modelo reutilizável e não inclua dados pessoais nele.
           </p>}
@@ -758,7 +761,7 @@ export function CrmScreen() {
                   ref={messageView && field.name === "content" ? messageField : undefined}
                   placeholder={field.placeholder}
                   maxLength={field.maxLength}
-                  rows={messageView ? 5 : 3}
+                  rows={promptView ? 10 : messageView ? 5 : 3}
                   value={formValues[field.name] ?? ""}
                 />
               ) : field.type === "select" ? (
@@ -818,6 +821,8 @@ export function CrmScreen() {
         ) : activeSection.section === "social-posts" ? (
           <SocialPlanner items={items} disabled={saving || fileBusy || formOpen}
             onEdit={editItem} onDraft={(values) => handoff("social-posts", values)} />
+        ) : promptView ? (
+          <PromptLibrary items={items} disabled={saving || fileBusy || formOpen} onEdit={editItem} onDraft={(values) => handoff("prompts", values)} />
         ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
             {clientView && (clientFilter !== "all" || clientQuery.trim()) ? "Nenhum cliente corresponde aos filtros." : leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}

@@ -379,3 +379,27 @@ test("ficha reúne vínculos explícitos e protege IDs de outros usuários", asy
     assert.equal(unlink.json().clientId, null);
   } finally { await owner.app.close(); await other.app.close(); }
 });
+
+test("modelos de prompt são privados e preservam variáveis reutilizáveis", async () => {
+  const owner = await login("admin@similiaria.local", "admin123");
+  const other = await login("client@similiaria.local", "client123");
+  try {
+    const headers = { authorization: `Bearer ${owner.token}` };
+    const otherHeaders = { authorization: `Bearer ${other.token}` };
+    const payload = { title: "Modelo jurídico", purpose: "Revisão", content: "Analise {{fatos}} para {{objetivo}}" };
+    const created = await owner.app.inject({ method: "POST", url: "/api/v1/crm/prompts", headers, payload });
+    assert.equal(created.statusCode, 201);
+    const id = created.json().id;
+    const list = await owner.app.inject({ method: "GET", url: "/api/v1/crm/prompts", headers });
+    assert.equal(list.statusCode, 200);
+    assert.equal(list.json().items.find((item: { id: string }) => item.id === id).content, payload.content);
+    const otherList = await other.app.inject({ method: "GET", url: "/api/v1/crm/prompts", headers: otherHeaders });
+    assert.equal(otherList.statusCode, 200);
+    assert.ok(!otherList.json().items.some((item: { id: string }) => item.id === id));
+    const unauthorized = await other.app.inject({ method: "PATCH", url: `/api/v1/crm/prompts/${id}`, headers: otherHeaders, payload: { content: "alterado" } });
+    assert.equal(unauthorized.statusCode, 404);
+    const updated = await owner.app.inject({ method: "PATCH", url: `/api/v1/crm/prompts/${id}`, headers, payload: { content: "Revisar {{documento}}" } });
+    assert.equal(updated.statusCode, 200);
+    assert.equal(updated.json().content, "Revisar {{documento}}");
+  } finally { await owner.app.close(); await other.app.close(); }
+});
