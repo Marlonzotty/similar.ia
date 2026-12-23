@@ -1,6 +1,6 @@
 import { env } from "./config/env";
 import { verifyOptionalCrmStorageConfig, verifyEditorialStorageConfig } from "./modules/files/object-storage";
-import { verifyCrmDatabase } from "./modules/crm/repository";
+import { prepareCrmDatabase } from "./modules/crm/repository";
 import { createApp } from "./app";
 import { hydrateImportedReports } from "./modules/reports/store";
 
@@ -13,7 +13,9 @@ async function start() {
   }
   if (env.crmEnabled && env.NODE_ENV === "production") verifyOptionalCrmStorageConfig();
   const app = createApp();
-  if (env.crmEnabled && env.CRM_STORE === "database") await verifyCrmDatabase();
+  if (env.crmEnabled && env.CRM_STORE === "database" && await prepareCrmDatabase()) {
+    app.log.info("CRM deadline column migration completed");
+  }
   await hydrateImportedReports();
 
   await app.listen({

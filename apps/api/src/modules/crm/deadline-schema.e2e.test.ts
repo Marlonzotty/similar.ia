@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+// Only an explicitly selected disposable local database may be used.
+const database = process.env.CRM_SCHEMA_TEST_DATABASE_URL;
+test("CRM schema upgrade retains old rows and repairs deadline writes", { skip: !database }, async () => {
+  const target = new URL(database!);
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(target.hostname));
+  assert.match(target.pathname, /^\/similiaria_crm_schema_test(?:_[a-z0-9]+)?$/);
+  process.env.DATABASE_URL = database!;
+  process.env.DATABASE_SSL = "false";
+  process.env.NODE_ENV = "test";
+  process.env.CRM_STORE = "database";
+  process.env.CRM_ENABLED = "true";
+  process.env.EDITORIAL_STORE = "memory";
+  const { queryDatabase, closeDatabase } = await import("../../db/client.js");
+  const { prepareCrmDatabase, verifyCrmDatabase } = await import("./repository.js");
+  const { createApp } = await import("../../app.js");
+  const app = createApp();
+  try {
+    const existing = await queryDatabase("SELECT COUNT(*) AS count FROM pg_tables WHERE schemaname = current_schema()");
+    assert.equal(Number(existing.rows[0].count), 0, "Use a new disposable database");
+    const sql = await readFile(resolve(process.cwd(), "../../infra/db/crm.sql"), "utf8");
+    const oldSql = sql.replace(/ALTER TABLE crm_processes\s+ADD COLUMN IF NOT EXISTS deadline_source VARCHAR\(300\),\s+ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR\(120\);/, "");
+    assert.notEqual(oldSql, sql);
+    await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/ingestion.sql"), "utf8"));
+    await queryDatabase(oldSql);
+    await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/editorial.sql"), "utf8"));
+    await app.ready();
+
+    const login = await app.inject({ method: "POST", url: "/api/v1/auth/login", payload: {
+      email: "admin@similiaria.local", password: "admin123"
+    } });
+    assert.equal(login.statusCode, 200);
+    const auth = login.json();
+    const headers = { authorization: `Bearer ${auth.session.token}` };
+    const url = "/api/v1/crm/processes";
+    const old = await queryDatabase(
+      "INSERT INTO crm_processes (owner_user_id, client_name, response_deadline) VALUES ($1, $2, $3) RETURNING id",
+      [auth.user.id, "Cliente fictício anterior", "2027-01-04"]
+    );
+    const oldId = old.rows[0].id;
+    await assert.rejects(verifyCrmDatabase, { code: "42703" });
+    const notReady = await app.inject({ method: "GET", url: "/api/v1/readiness" });
+    assert.equal(notReady.statusCode, 503);
+    assert.equal(notReady.json().checks.database, "ok");
+    assert.equal(notReady.json().checks.crmSchema, "failed");
+    const payload = { clientName: "Cliente fictício novo", responseDeadline: "2027-01-05",
+      deadlineSource: "Intimação teste", deadlineOwner: "Equipe fictícia" };
+    const failure = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(failure.statusCode, 500);
+
+    assert.equal(await prepareCrmDatabase(), true);
+    await verifyCrmDatabase();
+    const ready = await app.inject({ method: "GET", url: "/api/v1/readiness" });
+    assert.equal(ready.statusCode, 200);
+    assert.equal(ready.json().checks.crmSchema, "ok");
+    const created = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(created.statusCode, 201);
+    assert.equal(await prepareCrmDatabase(), false, "No DDL on a current schema");
+    const list = await app.inject({ method: "GET", url, headers });
+    assert.equal(list.statusCode, 200);
+    const items = list.json().items;
+    const before = items.find((item: { id: string }) => item.id === oldId);
+    const after = items.find((item: { id: string }) => item.id === created.json().id);
+    assert.equal(before.clientName, "Cliente fictício anterior");
+    assert.equal(before.responseDeadline, "2027-01-04");
+    assert.equal(before.deadlineSource, "");
+    assert.equal(after.deadlineSource, payload.deadlineSource);
+    assert.equal(after.deadlineOwner, payload.deadlineOwner);
+  } finally {
+    await app.close();
+    await closeDatabase();
+  }
+});

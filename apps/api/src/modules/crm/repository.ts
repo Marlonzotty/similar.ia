@@ -343,7 +343,49 @@ export const dbCrmStore: CrmStore = {
   )
 };
 
-export async function verifyCrmDatabase() {
+async function verifyCrmOwnerTables() {
   const tables = ["leads", "clients", "processes", "client_documents", "message_templates", "social_posts", "ai_prompts", "playbook_steps"];
   for (const table of tables) await queryDatabase(`SELECT owner_user_id FROM crm_${table} LIMIT 0`);
+}
+
+export async function verifyCrmDeadlineColumns() {
+  await queryDatabase("SELECT deadline_source, deadline_owner FROM crm_processes LIMIT 0");
+}
+
+export async function verifyCrmDatabase() {
+  await verifyCrmOwnerTables();
+  await verifyCrmDeadlineColumns();
+}
+
+// Upgrade narrowly scoped to the two optional fields introduced by PR #9.
+// A healthy schema uses no DDL, so the running account need not own tables.
+export async function prepareCrmDatabase(): Promise<boolean> {
+  await verifyCrmOwnerTables();
+  try {
+    await verifyCrmDeadlineColumns();
+    return false;
+  } catch (error) {
+    if (!(error instanceof Error) || (error as { code?: string }).code !== "42703") throw error;
+  }
+
+  // Do not repair an unowned legacy table or hide a different migration error.
+  const owner = await queryDatabase(`SELECT 1 FROM pg_attribute
+    WHERE attrelid = to_regclass('crm_processes') AND attname = 'owner_user_id'
+      AND attnotnull AND NOT attisdropped`);
+  if (owner.rowCount !== 1) throw new Error("CRM process schema requires explicit legacy migration review");
+
+  try {
+    await withTransaction(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await client.query("SET LOCAL statement_timeout = '15s'");
+      // Same additive, nullable columns as infra/db/crm.sql. No data rewrite.
+      await client.query(`ALTER TABLE crm_processes
+        ADD COLUMN IF NOT EXISTS deadline_source VARCHAR(300),
+        ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR(120)`);
+    });
+  } catch (error) {
+    throw new Error("CRM deadline columns missing; apply npm run db:migrate with the database owner after backup", { cause: error });
+  }
+  await verifyCrmDeadlineColumns();
+  return true;
 }
