@@ -1,0 +1,11 @@
+# Estúdio de Reels
+
+A aba Redes sociais dá acesso a /crm/reels. Selecione um vídeo de até 100 MB, ajuste o início e duração (máximo 10 segundos), escreva o gancho e escolha tamanho e posição do texto. A prévia e a exportação compartilham o mesmo Canvas 720×1280 (9:16), com recorte central. O vídeo sai sem áudio para adicionar música na rede social. A legenda fica separada, editável e copiável. Não há geração de texto por IA nesta primeira versão nem publicação automática.
+
+A exportação usa MediaRecorder e Canvas captureStream: prioriza MP4 quando suportado e identifica claramente a alternativa WebM quando necessário. A compatibilidade depende do navegador, formato e codecs disponíveis.
+
+## Ciclo de vida e privacidade
+- Arquivos de origem e saída usam URLs de objeto e memória locais; nenhuma chamada de upload, R2, banco, cache de aplicação ou armazenamento persistente.
+- Expiração absoluta de 15 minutos começa ao selecionar o arquivo, não é renovada por edição ou renderização. Timer e checagem ao retornar à página/e durante ações descartam a mídia. Se a aba estiver suspensa, a limpeza é feita assim que a execução retoma.
+- Ao iniciar o download, a sessão é removida; a URL temporária da saída é revogada após uma curta janela para o navegador consumir o arquivo. O arquivo baixado e seu vídeo original no dispositivo não são apagados.
+- Remover, selecionar outro vídeo, navegar para fora e recarregar também descartam as referências e cancelam renderização em andamento. Não há migração nem mudança na API.

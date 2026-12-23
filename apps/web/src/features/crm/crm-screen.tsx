@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { BookOpenTextIcon } from "@phosphor-icons/react/dist/csr/BookOpenText";
@@ -517,6 +518,8 @@ export function CrmScreen() {
           <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : "Novo registro"}
         </button>}
       </div>
+
+      {canWrite && activeSection.section === "social-posts" && <Link href="/crm/reels" className="mt-4 inline-flex min-h-11 items-center rounded-md border border-bordeaux px-4 text-sm font-semibold text-bordeaux">Criar Reel</Link>}
 
       {error ? (
         <div className="mt-6">
