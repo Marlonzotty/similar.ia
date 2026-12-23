@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brasiliaDay, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, leadDashboard, leadMatches, leadQueue } from "./workflows";
+import { brasiliaDay, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, leadDashboard, leadMatches, leadQueue, clientHasPendingDocuments } from "./workflows";
 import { crmDocumentMimeForFilename } from "@similiaria/domain";
 
 test("classifica datas cadastradas no dia de Brasília, sem adiantar à meia-noite UTC", () => {
@@ -53,4 +53,11 @@ test("busca por nome, área, origem, próxima ação ou telefone sem acentos e f
   const lead = { name: "João", phone: "(32) 99999-1234", practiceArea: "Previdenciário", source: "Indicação", nextAction: "Confirmar reunião" };
   for (const query of ["joao", "32999991234", "previdenciario", "indicacao", "reuniao", ""]) assert.ok(leadMatches(lead, query));
   assert.equal(leadMatches(lead, "inexistente"), false);
+});
+
+test("pendências documentais usam status explícito e anotações, não quantidade de anexos", () => {
+  assert.ok(clientHasPendingDocuments({ status: "aguardando_documentacao" }));
+  assert.ok(clientHasPendingDocuments({ status: "cobrar_documentacao", pendingDocuments: "" }));
+  assert.ok(clientHasPendingDocuments({ status: "ativo", pendingDocuments: "Procuração" }));
+  assert.equal(clientHasPendingDocuments({ status: "documentacao_completa", pendingDocuments: "  " }), false);
 });

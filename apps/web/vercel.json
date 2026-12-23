@@ -7,7 +7,8 @@
       "feat/crm-rotinas-escritorio": false,
       "feat/crm-reel-studio": false,
       "fix/crm-deadline-schema": false,
-      "feat/crm-lead-triage": false
+      "feat/crm-lead-triage": false,
+      "feat/crm-client-intake": false
     }
   }
 }

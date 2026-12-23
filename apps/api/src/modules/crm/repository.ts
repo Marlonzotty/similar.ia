@@ -133,6 +133,8 @@ const clientFromRow = (row: Row): CrmClient =>
   baseFromRow<CrmClient>(row, {
     name: row.name,
     status: row.status,
+    intakeSummary: row.intake_summary ?? "",
+    pendingDocuments: row.pending_documents ?? "",
     practiceArea: row.practice_area ?? "",
     value: toMoney(row.value),
     paymentMethod: row.payment_method ?? "",
@@ -142,6 +144,7 @@ const clientFromRow = (row: Row): CrmClient =>
 
 const processFromRow = (row: Row): CrmProcess =>
   baseFromRow<CrmProcess>(row, {
+    clientId: row.client_id ? String(row.client_id) : null,
     clientName: row.client_name,
     court: row.court ?? "",
     caseNumber: row.case_number ?? "",
@@ -277,6 +280,8 @@ export const dbCrmStore: CrmStore = {
     columnMap: {
       name: "name",
       status: "status",
+      intakeSummary: "intake_summary",
+      pendingDocuments: "pending_documents",
       practiceArea: "practice_area",
       value: "value",
       paymentMethod: "payment_method",
@@ -289,6 +294,7 @@ export const dbCrmStore: CrmStore = {
     table: "crm_processes",
     columnMap: {
       clientName: "client_name",
+      clientId: "client_id",
       court: "court",
       caseNumber: "case_number",
       filedAt: "filed_at",
@@ -363,6 +369,16 @@ const crmColumnUpgrades = [
     table: "crm_leads",
     verify: "SELECT next_contact_at, next_action FROM crm_leads LIMIT 0",
     alter: "ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS next_contact_at DATE, ADD COLUMN IF NOT EXISTS next_action VARCHAR(300)"
+  },
+  {
+    table: "crm_clients",
+    verify: "SELECT intake_summary, pending_documents FROM crm_clients LIMIT 0",
+    alter: "ALTER TABLE crm_clients ADD COLUMN IF NOT EXISTS intake_summary TEXT, ADD COLUMN IF NOT EXISTS pending_documents TEXT"
+  },
+  {
+    table: "crm_processes",
+    verify: "SELECT client_id FROM crm_processes LIMIT 0",
+    alter: "ALTER TABLE crm_processes ADD COLUMN IF NOT EXISTS client_id UUID REFERENCES crm_clients(id) ON DELETE SET NULL"
   }
 ] as const;
 
