@@ -11,3 +11,8 @@ A exportação usa MediaRecorder e Canvas captureStream: prioriza MP4 quando sup
 - Remover, selecionar outro vídeo, navegar para fora e recarregar também descartam as referências e cancelam renderização em andamento. Não há migração nem mudança na API.
 
 Suporta fonte, contorno/caixa, cor, contraste automático, ajuste vertical e lista na tela. Navegadores integrados a redes sociais recebem recomendação para abrir Safari/Chrome antes de baixar.
+
+## Controle de custo da IA
+O modelo editorial é configurável por `REELS_AI_MODEL`, com padrão `gpt-6-luna`. Para Luna, o esforço de raciocínio é `none`. Cada geração de ganchos tem limite de 100 tokens de saída (três opções curtas); cada legenda, até 400 tokens, pois precisa entregar também os tópicos. O limite é imposto pelo backend, não pelo cliente. `AI_PROVIDER_MODEL` permanece separado para a análise de laudos. A mesma chave privada `AI_PROVIDER_API_KEY` é usada no servidor. Sem chave, o modo manual continua disponível.
+
+Preços e disponibilidade devem ser conferidos na [documentação do modelo](https://developers.openai.com/api/docs/models/gpt-6-luna).
