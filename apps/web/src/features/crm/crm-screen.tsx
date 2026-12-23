@@ -14,6 +14,7 @@ import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
+import { SocialPlanner } from "./social-planner";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
 import { getStoredSessionToken } from "../../lib/auth";
@@ -202,7 +203,7 @@ const sectionConfigs: SectionConfig[] = [
     section: "social-posts",
     label: "Redes sociais",
     description:
-      "Planejamento de Instagram, TikTok e Facebook: pauta, data da postagem, status e legenda de cada conteúdo.",
+      "Planeje pautas, roteiros e legendas por data, rede e formato.",
     tableFields: ["title", "network", "format", "scheduledFor", "status"],
     fields: [
       { name: "network", label: "Rede", type: "select", options: optionsFrom(socialNetworkLabels) },
@@ -213,7 +214,7 @@ const sectionConfigs: SectionConfig[] = [
       { name: "status", label: "Status", type: "select", options: optionsFrom(socialStatusLabels) },
       { name: "caption", label: "Legenda", type: "textarea" },
       { name: "inspirationUrl", label: "Link de inspiração", type: "text", placeholder: "https://..." },
-      { name: "notes", label: "Observações", type: "textarea" }
+      { name: "notes", label: "Roteiro e observações", type: "textarea", placeholder: "Estrutura do conteúdo e notas internas" }
     ]
   },
   {
@@ -511,7 +512,7 @@ export function CrmScreen() {
           <h2 className="font-serif text-2xl text-bordeaux">{activeSection.label}</h2>
           <p className="mt-1 text-sm leading-6 text-ink-charcoal/80">{activeSection.description}</p>
         </div>
-        {canWrite && !formOpen && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
+        {canWrite && !formOpen && activeSection.section !== "social-posts" && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
           disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
           <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : "Novo registro"}
         </button>}
@@ -682,6 +683,9 @@ export function CrmScreen() {
       {canWrite && !loadFailed && <section className="mt-5 overflow-x-auto rounded-lg border border-border-muted bg-white">
         {loading ? (
           <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
+        ) : activeSection.section === "social-posts" ? (
+          <SocialPlanner items={items} disabled={saving || fileBusy || formOpen}
+            onEdit={editItem} onDraft={(values) => handoff("social-posts", values)} />
         ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
             {leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
