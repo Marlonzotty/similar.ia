@@ -5,6 +5,12 @@ Cadastre a data conferida, a fonte e o responsável pelo prazo. Fonte e respons�
 
 A migração é aditiva e preserva os registros e permissões. Antes de publicar esta versão da API em um ambiente com `CRM_STORE=database`, reaplique `npm run db:migrate` nesse ambiente após backup. As novas colunas são opcionais; não é preciso preencher processos antigos ou recriar tabelas.
 
+### Recuperação segura de um banco anterior ao PR #9
+
+O deploy valida as tabelas do CRM antes de aceitar tráfego. Se somente os campos de prazo estiverem faltando, e a tabela tiver dono obrigatório, a API aplica a alteração aditiva e transacional, com limites de espera. Se as colunas já estiverem presentes, o deploy não executa DDL. Falhas de permissão, estrutura legada ou bloqueio de tabela interrompem o boot em vez de mascarar o problema. Nesse caso, execute a migração com o proprietário do banco após backup e valide a versão em homologação.
+
+A rota `/api/v1/readiness` verifica também as duas colunas quando o CRM usa PostgreSQL. Ela retorna 503 e `crmSchema: "failed"` quando não existem, mesmo que o banco responda ao `SELECT 1`. A validação não migra o banco nem expõe dados privados. Não altera anexos, laudos, objetos R2 ou dados históricos.
+
 ## Documentos
 O CRM segue usando os anexos privados do R2, sem alterações de bucket, configuração ou permissões. PDF, PNG, JPG e DOCX são aceitos até 15 MB. O navegador e a API conferem o formato esperado; isso não substitui inspeção completa do PDF ou antivírus. Arquivos do CRM não são enviados ao OCR nem aparecem no catálogo de laudos.
 

@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { queryDatabase } from "../../db/client";
+import { env } from "../../config/env";
+import { verifyCrmDeadlineColumns } from "../crm/repository";
 import { getMetricsSnapshot } from "../../observability/metrics";
 
 export async function registerHealthRoutes(app: FastifyInstance) {
@@ -13,13 +15,18 @@ export async function registerHealthRoutes(app: FastifyInstance) {
   });
 
   app.get("/api/v1/readiness", async (_request, reply) => {
+    let databaseOk = false;
+    const checkCrmSchema = env.crmEnabled && env.CRM_STORE === "database";
     try {
       await queryDatabase("SELECT 1");
+      databaseOk = true;
+      if (checkCrmSchema) await verifyCrmDeadlineColumns();
       return {
         status: "ready",
         checks: {
           database: "ok",
-          config: "ok"
+          config: "ok",
+          ...(checkCrmSchema ? { crmSchema: "ok" } : {})
         },
         timestamp: new Date().toISOString()
       };
@@ -27,8 +34,9 @@ export async function registerHealthRoutes(app: FastifyInstance) {
       return reply.code(503).send({
         status: "not_ready",
         checks: {
-          database: "failed",
-          config: "ok"
+          database: databaseOk ? "ok" : "failed",
+          config: "ok",
+          ...(checkCrmSchema ? { crmSchema: databaseOk ? "failed" : "unknown" } : {})
         },
         timestamp: new Date().toISOString()
       });

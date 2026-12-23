@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "refine/home-escritorio-auditoria": false,
-      "feat/crm-rotinas-escritorio": false
+      "feat/crm-rotinas-escritorio": false,
+      "fix/crm-deadline-schema": false
     }
   }
 }
