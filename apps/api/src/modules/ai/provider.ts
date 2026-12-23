@@ -134,15 +134,17 @@ export async function createEmbeddings(inputs: string[]) {
 }
 
 // Text-only editorial requests: never receive files or user/CRM records.
-export async function createEditorialJsonResponse(instructions: string, prompt: string) {
+export async function createEditorialJsonResponse(instructions: string, prompt: string, task: "hooks" | "caption") {
   const payload = await requestOpenAI<ResponsesApiPayload>("/responses", {
-    model: env.AI_PROVIDER_MODEL,
+    model: env.REELS_AI_MODEL,
+    ...(env.REELS_AI_MODEL === "gpt-6-luna" ? { reasoning: { effort: "none" } } : {}),
     store: false,
     input: [
       { role: "developer", content: instructions },
       { role: "user", content: [{ type: "input_text", text: prompt }] }
     ],
-    max_output_tokens: 1200
+    // Short editorial output; cap per task is owned by the server.
+    max_output_tokens: task === "hooks" ? 100 : 400
   });
   const text = extractOutputText(payload);
   if (!text) throw new Error("Empty editorial response");
