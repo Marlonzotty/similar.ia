@@ -4,6 +4,7 @@
     "deploymentEnabled": {
       "refine/home-escritorio-auditoria": false,
       "feat/crm-rotinas-escritorio": false,
+      "feat/crm-reel-studio": false,
       "fix/crm-deadline-schema": false,
       "feat/crm-lead-triage": false
     }
