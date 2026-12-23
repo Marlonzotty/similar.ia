@@ -23,6 +23,8 @@ export const createLeadSchema = z.object({
   notes: longText.default(""),
   source: z.string().trim().max(120).default(""),
   lastContactAt: optionalDate,
+  nextContactAt: optionalDate,
+  nextAction: shortText.optional(),
   followUpStage: z.enum(crmFollowUpStageValues).default("follow_up_1"),
   quotedValue: optionalMoney
 });

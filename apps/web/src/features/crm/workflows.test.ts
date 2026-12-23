@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brasiliaDay, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline } from "./workflows";
+import { brasiliaDay, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, leadDashboard, leadMatches, leadQueue } from "./workflows";
 import { crmDocumentMimeForFilename } from "@similiaria/domain";
 
 test("classifica datas cadastradas no dia de Brasília, sem adiantar à meia-noite UTC", () => {
@@ -33,4 +33,24 @@ test("formatos de anexo têm uma extensão suportada, sem depender de capitaliza
   assert.equal(crmDocumentMimeForFilename("frente.jpeg"), "image/jpeg");
   assert.equal(crmDocumentMimeForFilename("documento"), null);
   assert.equal(crmDocumentMimeForFilename("documento.pdf.txt"), null);
+});
+
+test("triagem ordena atrasados, hoje, sem data, futuros e concluídos", () => {
+  const today = "2026-12-22";
+  const dashboard = leadDashboard([
+    { name: "Concluído", followUpStage: "concluido", nextContactAt: "2026-12-20" },
+    { name: "Futuro", followUpStage: "follow_up_2", nextContactAt: "2026-12-23" },
+    { name: "Sem data", followUpStage: "follow_up_1", nextContactAt: null },
+    { name: "Hoje", followUpStage: "follow_up_3", nextContactAt: today },
+    { name: "Atrasado", followUpStage: "follow_up_1", nextContactAt: "2026-12-21" },
+  ], today);
+  assert.deepEqual(dashboard.rows.map(({ group }) => group), ["overdue", "today", "unscheduled", "upcoming", "closed"]);
+  assert.equal(dashboard.counts.overdue, 1);
+  assert.equal(dashboard.stageCounts.follow_up_1, 2);
+  assert.equal(leadQueue({ nextContactAt: "2026-02-30" }, today), "unscheduled");
+});
+test("busca por nome, área, origem, próxima ação ou telefone sem acentos e formatação", () => {
+  const lead = { name: "João", phone: "(32) 99999-1234", practiceArea: "Previdenciário", source: "Indicação", nextAction: "Confirmar reunião" };
+  for (const query of ["joao", "32999991234", "previdenciario", "indicacao", "reuniao", ""]) assert.ok(leadMatches(lead, query));
+  assert.equal(leadMatches(lead, "inexistente"), false);
 });

@@ -27,7 +27,7 @@ import {
   type CrmItem,
   type CrmSection
 } from "../../lib/api-client";
-import { brasiliaDay, deadlineLabels, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, type DeadlineGroup } from "./workflows";
+import { brasiliaDay, deadlineLabels, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, type DeadlineGroup, leadDashboard, leadMatches, leadQueue, leadQueueLabels, leadStageLabels, type LeadQueue, type LeadStage } from "./workflows";
 
 type FieldType = "text" | "textarea" | "date" | "number" | "select";
 
@@ -37,6 +37,7 @@ type FieldConfig = {
   type: FieldType;
   options?: { value: string; label: string }[];
   placeholder?: string;
+  maxLength?: number;
 };
 
 type SectionConfig = {
@@ -60,12 +61,7 @@ const sectionIcons = {
 
 const rowActionClass = "inline-flex items-center gap-2 text-left underline underline-offset-2 disabled:opacity-50";
 
-const followUpLabels: Record<string, string> = {
-  follow_up_1: "Follow up 1",
-  follow_up_2: "Follow up 2",
-  follow_up_3: "Follow up 3",
-  concluido: "Concluído"
-};
+const followUpLabels = leadStageLabels;
 
 const clientStatusLabels: Record<string, string> = {
   aguardando_documentacao: "Aguardando documentação",
@@ -130,8 +126,8 @@ const sectionConfigs: SectionConfig[] = [
     section: "leads",
     label: "Leads",
     description:
-      "Registre novos contatos e acompanhe o retorno a cada pessoa.",
-    tableFields: ["name", "phone", "practiceArea", "source", "followUpStage", "lastContactAt"],
+      "Organize os contatos por etapa e saiba quem precisa de retorno.",
+    tableFields: ["name", "phone", "practiceArea", "followUpStage", "nextContactAt"],
     fields: [
       { name: "name", label: "Nome", type: "text" },
       { name: "phone", label: "Telefone", type: "text", placeholder: "(00) 00000-0000" },
@@ -139,7 +135,9 @@ const sectionConfigs: SectionConfig[] = [
       { name: "source", label: "Origem", type: "text", placeholder: "Ex.: Indicação" },
       { name: "firstContactAt", label: "1º contato", type: "date" },
       { name: "lastContactAt", label: "Último contato", type: "date" },
-      { name: "followUpStage", label: "Follow up", type: "select", options: optionsFrom(followUpLabels) },
+      { name: "followUpStage", label: "Etapa", type: "select", options: optionsFrom(followUpLabels) },
+      { name: "nextContactAt", label: "Próximo retorno", type: "date" },
+      { name: "nextAction", label: "Próxima ação", type: "text", placeholder: "Ex.: Confirmar horário de atendimento", maxLength: 300 },
       { name: "quotedValue", label: "Valor passado (R$)", type: "number" },
       { name: "notes", label: "OBS", type: "textarea" }
     ]
@@ -284,15 +282,19 @@ export function CrmScreen() {
   const [formOpen, setFormOpen] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineGroup | "all">("all");
+  const [leadStage, setLeadStage] = useState<LeadStage | "all">("all");
+  const [leadQueueFilter, setLeadQueueFilter] = useState<LeadQueue | "all">("all");
+  const [leadQuery, setLeadQuery] = useState("");
   const [today, setToday] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const messageField = useRef<HTMLTextAreaElement>(null);
+  const leadView = activeSection.section === "leads";
   const processView = activeSection.section === "processes";
   const messageView = activeSection.section === "message-templates";
   const documentView = activeSection.section === "documents";
 
   useEffect(() => {
-    if (!processView) return;
+    if (!processView && !leadView) return;
     const refresh = () => setToday(brasiliaDay());
     refresh();
     const timer = window.setInterval(refresh, 60_000);
@@ -301,7 +303,7 @@ export function CrmScreen() {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [processView]);
+  }, [processView, leadView]);
 
   const processRows = useMemo(() => {
     if (!processView || !today) return null;
@@ -314,7 +316,12 @@ export function CrmScreen() {
     return { rows, counts };
   }, [items, processView, today]);
 
-  const visibleItems = processRows
+  const leadRows = useMemo(() => leadView && today ? leadDashboard(items, today) : null, [items, leadView, today]);
+
+  const visibleItems = leadRows
+    ? leadRows.rows.filter(({ item, group }) => (leadStage === "all" || item.followUpStage === leadStage)
+      && (leadQueueFilter === "all" || group === leadQueueFilter) && leadMatches(item, leadQuery)).map(({ item }) => item)
+    : processRows
     ? processRows.rows.filter(({ group }) => deadlineFilter === "all" || group === deadlineFilter).map(({ item }) => item)
     : items;
 
@@ -397,6 +404,7 @@ export function CrmScreen() {
       if (editingId) await updateCrmItem(activeSection.section, editingId, body, token);
       else await createCrmItem(activeSection.section, body, token);
       setFeedback(editingId ? "Alterações salvas." : "Registro criado com sucesso.");
+      if (leadView) { setLeadStage("all"); setLeadQueueFilter("all"); setLeadQuery(""); }
       setEditingId(null);
       setFormOpen(false);
       setFormValues({});
@@ -418,6 +426,11 @@ export function CrmScreen() {
       setLoading(true);
     }
     setActiveSection(next);
+    if (next !== activeSection) {
+      setLeadStage("all");
+      setLeadQueueFilter("all");
+      setLeadQuery("");
+    }
     setDeadlineFilter("all");
     setCopyStatus("");
     setFormOpen(false);
@@ -500,7 +513,7 @@ export function CrmScreen() {
         </div>
         {canWrite && !formOpen && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
           disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
-          <PlusIcon aria-hidden="true" size={18} /> Novo registro
+          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : "Novo registro"}
         </button>}
       </div>
 
@@ -515,6 +528,40 @@ export function CrmScreen() {
         </p>
       ) : null}
 
+      {canWrite && !loading && !loadFailed && leadRows && !formOpen && (
+        <section aria-label="Funil de acompanhamento" className="mt-5 border-y border-border-muted py-4">
+          <h3 className="text-sm font-semibold text-bordeaux">Etapas do funil</h3>
+          <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-5">
+            {(["all", ...Object.keys(leadStageLabels)] as ("all" | LeadStage)[]).map((stage) => (
+              <button key={stage} type="button" aria-pressed={leadStage === stage}
+                className="flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-x-2 rounded-md border border-transparent px-3 py-2 text-left text-sm hover:bg-white aria-pressed:border-bordeaux aria-pressed:bg-white aria-pressed:text-bordeaux"
+                onClick={() => setLeadStage(stage)}>
+                <span className="font-medium">{stage === "all" ? "Todos" : leadStageLabels[stage]}</span>
+                <span className="text-base font-semibold tabular-nums">{stage === "all" ? items.length : leadRows.stageCounts[stage]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="grid min-w-0 gap-1 text-sm font-medium">
+              Buscar lead
+              <input className="min-h-11 min-w-0 rounded-md border border-border-muted bg-white px-3 text-base"
+                type="search" placeholder="Nome, telefone, área ou origem" value={leadQuery} onChange={(event) => setLeadQuery(event.target.value)} />
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm font-medium">
+              Filtrar por retorno
+              <select className="min-h-11 min-w-0 rounded-md border border-border-muted bg-white px-3 text-sm"
+                value={leadQueueFilter} onChange={(event) => setLeadQueueFilter(event.target.value as LeadQueue | "all")}>
+                <option value="all">Todos os retornos</option>
+                {(Object.keys(leadQueueLabels) as LeadQueue[]).map((group) => <option key={group} value={group}>{leadQueueLabels[group]} ({leadRows.counts[group]})</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="mt-3 text-sm text-ink-charcoal/80" role="status">
+            <strong className="text-bordeaux">{leadRows.counts.overdue} {leadRows.counts.overdue === 1 ? "retorno atrasado" : "retornos atrasados"}</strong>, {leadRows.counts.today} hoje e {leadRows.counts.unscheduled} sem data. Exibindo {visibleItems.length} de {items.length}.
+          </p>
+          <p className="mt-1 text-xs text-ink-charcoal/75">A prioridade segue a data que você cadastrou, no horário de Brasília. Nenhuma mensagem é enviada automaticamente.</p>
+        </section>
+      )}
       {canWrite && !loading && !loadFailed && processRows && (
         <div className="mt-5 border-y border-border-muted py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -559,8 +606,9 @@ export function CrmScreen() {
           onSubmit={handleSubmit}
         >
           <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl text-bordeaux md:col-span-2">
-            {editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
+            {leadView ? (editingId ? "Editar lead" : "Novo lead") : editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
           </h3>
+          {leadView && <p className="text-sm md:col-span-2">Preencha o próximo retorno e a ação que deseja realizar. A etapa é atualizada por você; concluir não converte o lead em cliente automaticamente.</p>}
           {documentView && <p className="text-sm md:col-span-2">Salve o registro e use “Anexar arquivo” na lista.</p>}
           {messageView && <p className="text-sm md:col-span-2">
             Preencha os campos entre colchetes antes de copiar. Só salve se quiser guardar um modelo reutilizável e não inclua dados pessoais nele.
@@ -599,6 +647,7 @@ export function CrmScreen() {
                 <input
                   className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
                   min={field.type === "number" ? 0 : undefined}
+                  maxLength={field.maxLength}
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
                   placeholder={field.placeholder}
                   step={field.type === "number" ? "0.01" : undefined}
@@ -635,7 +684,7 @@ export function CrmScreen() {
           <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
         ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
-            {processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
+            {leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
           </p>
         ) : (
           <table role="table" className="block w-full text-left text-sm md:table md:min-w-[640px]">
@@ -673,6 +722,18 @@ export function CrmScreen() {
                             </label>
                           )}
                         </div>
+                      ) : leadView && field === "name" ? (
+                        <div className="grid gap-1">
+                          <span className="font-semibold">{formatCell(field, item[field])}</span>
+                          {Boolean(item.source) && <span className="text-xs text-ink-charcoal/75">Origem: {formatCell("source", item.source)}</span>}
+                        </div>
+                      ) : leadView && field === "nextContactAt" ? (
+                        <div className="grid gap-1">
+                          <span>{displayCrmDate(item.nextContactAt)}</span>
+                          {today && <span className={["overdue", "today"].includes(leadQueue(item, today)) ? "text-xs font-semibold text-bordeaux" : "text-xs text-ink-charcoal/75"}>{leadQueueLabels[leadQueue(item, today)]}</span>}
+                          {typeof item.nextAction === "string" && item.nextAction && <span className="[overflow-wrap:anywhere]">{item.nextAction}</span>}
+                          {displayCrmDate(item.lastContactAt) !== "—" && <span className="text-xs text-ink-charcoal/75">Último: {displayCrmDate(item.lastContactAt)}</span>}
+                        </div>
                       ) : processView && field === "responseDeadline" ? (
                         <div className="grid gap-1">
                           <span>{displayCrmDate(item[field])}</span>
@@ -697,7 +758,7 @@ export function CrmScreen() {
                           onClick={() => handoff("message-templates", { category: String(item.category ?? ""), title: String(item.title ?? ""), content: String(item.content ?? "") })}>
                           <ChatCircleDotsIcon aria-hidden="true" size={17} />Preparar rascunho
                         </button>}
-                        {activeSection.section === "leads" && <button type="button" className={rowActionClass} onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar cadastro do cliente</button>}
+                        {leadView && <button type="button" disabled={saving || fileBusy} className={rowActionClass} onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar cadastro do cliente</button>}
                         {activeSection.section === "clients" && <>
                           <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>
                           <button type="button" className={rowActionClass} onClick={() => handoff("documents", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar documento</button>

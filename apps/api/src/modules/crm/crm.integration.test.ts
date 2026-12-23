@@ -37,6 +37,8 @@ test("usuario cria, lista e atualiza um lead do proprio CRM", async () => {
       practiceArea: "Reparadora",
       source: "Indicação",
       followUpStage: "follow_up_1",
+      nextContactAt: "2026-01-14",
+      nextAction: "Confirmar atendimento",
       quotedValue: 4520
     }
   });
@@ -45,6 +47,8 @@ test("usuario cria, lista e atualiza um lead do proprio CRM", async () => {
   const created = createResponse.json();
   assert.equal(created.name, "Luciano");
   assert.equal(created.followUpStage, "follow_up_1");
+  assert.equal(created.nextContactAt, "2026-01-14");
+  assert.equal(created.nextAction, "Confirmar atendimento");
 
   const listResponse = await app.inject({
     method: "GET",
@@ -59,12 +63,14 @@ test("usuario cria, lista e atualiza um lead do proprio CRM", async () => {
     method: "PATCH",
     url: `/api/v1/crm/leads/${created.id}`,
     headers: { authorization: `Bearer ${token}` },
-    payload: { followUpStage: "follow_up_2", lastContactAt: "2026-01-13" }
+    payload: { followUpStage: "follow_up_2", lastContactAt: "2026-01-13", nextContactAt: null, nextAction: "" }
   });
 
   assert.equal(updateResponse.statusCode, 200);
   assert.equal(updateResponse.json().followUpStage, "follow_up_2");
   assert.equal(updateResponse.json().name, "Luciano");
+  assert.equal(updateResponse.json().nextContactAt, null);
+  assert.equal(updateResponse.json().nextAction, "");
 
   await app.close();
 });
@@ -93,7 +99,7 @@ test("cada login tem o proprio CRM: dados de um usuario nao aparecem para outro"
     method: "PATCH",
     url: `/api/v1/crm/leads/${leadId}`,
     headers: auth,
-    payload: { followUpStage: "concluido" }
+    payload: { followUpStage: "concluido", nextContactAt: "2027-01-05", nextAction: "Não autorizado" }
   });
   assert.equal(updateResponse.statusCode, 404);
 
@@ -309,4 +315,17 @@ test("processos guardam fonte e responsável opcionais junto do prazo", async (t
   assert.equal(item.responseDeadline, "2027-01-04");
   assert.equal(item.deadlineSource, "Intimação 12");
   assert.equal(item.deadlineOwner, "");
+});
+
+test("leads rejeitam datas inválidas e ações muito longas", async () => {
+  const { app, token } = await login("client@similiaria.local", "client123");
+  try {
+    for (const payload of [
+      { name: "Teste", nextContactAt: "2026-02-30" },
+      { name: "Teste", nextAction: "a".repeat(301) }
+    ]) {
+      const response = await app.inject({ method: "POST", url: "/api/v1/crm/leads", headers: { authorization: `Bearer ${token}` }, payload });
+      assert.equal(response.statusCode, 400);
+    }
+  } finally { await app.close(); }
 });

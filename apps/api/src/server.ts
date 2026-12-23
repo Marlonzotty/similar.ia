@@ -14,7 +14,7 @@ async function start() {
   if (env.crmEnabled && env.NODE_ENV === "production") verifyOptionalCrmStorageConfig();
   const app = createApp();
   if (env.crmEnabled && env.CRM_STORE === "database" && await prepareCrmDatabase()) {
-    app.log.info("CRM deadline column migration completed");
+    app.log.info("CRM optional column migration completed");
   }
   await hydrateImportedReports();
 
