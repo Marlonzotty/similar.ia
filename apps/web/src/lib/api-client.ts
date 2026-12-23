@@ -507,3 +507,13 @@ export async function downloadCrmDocumentFile(id: string, token: string | null) 
   const filename = match?.[1] ?? "documento";
   return { blob: await response.blob(), filename };
 }
+
+
+export type ReelBrief = { niche: string; topic: string; language: "pt-BR" | "en" | "es"; format: "hook_caption" | "list" };
+
+export function generateReelHooks(brief: ReelBrief, token: string | null) {
+  return request<{ hooks: string[] }>("/api/v1/crm/reels/hooks", { method: "POST", body: brief, token });
+}
+export function generateReelCaption(brief: ReelBrief & { hook: string }, token: string | null) {
+  return request<{ caption: string; items: string[] }>("/api/v1/crm/reels/caption", { method: "POST", body: brief, token });
+}

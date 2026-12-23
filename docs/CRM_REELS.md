@@ -1,6 +1,6 @@
 # Estúdio de Reels
 
-A aba Redes sociais dá acesso a /crm/reels. Selecione um vídeo de até 100 MB, ajuste o início e duração (máximo 10 segundos), escreva o gancho e escolha tamanho e posição do texto. A prévia e a exportação compartilham o mesmo Canvas 720×1280 (9:16), com recorte central. O vídeo sai sem áudio para adicionar música na rede social. A legenda fica separada, editável e copiável. Não há geração de texto por IA nesta primeira versão nem publicação automática.
+A aba Redes sociais dá acesso a /crm/reels. Selecione um vídeo ou foto de até 100 MB, ajuste o início e duração (máximo 10 segundos), escreva o gancho e escolha tamanho e posição do texto. A prévia e a exportação compartilham o mesmo Canvas 720×1280 (9:16), com recorte central. O vídeo sai sem áudio para adicionar música na rede social. A legenda fica separada, editável e copiável. Não há publicação automática. O fluxo guiado inclui Perfil → Gancho → Vídeo/foto → Legenda → Baixar. Duas rotas autenticadas usam o provedor de IA configurado para três ganchos originais e legenda com tópicos; sem arquivos, credenciais, laudos ou registros de clientes. Os limites em memória por conta e por instância protegem o custo. Se o provedor estiver indisponível, o editor aceita texto manual. A IA não valida normas ou fatos; revise antes de publicar. As preferências de perfil (sem conteúdo de cliente) ficam neste navegador, separadas pelo ID da conta.
 
 A exportação usa MediaRecorder e Canvas captureStream: prioriza MP4 quando suportado e identifica claramente a alternativa WebM quando necessário. A compatibilidade depende do navegador, formato e codecs disponíveis.
 
@@ -9,3 +9,5 @@ A exportação usa MediaRecorder e Canvas captureStream: prioriza MP4 quando sup
 - Expiração absoluta de 15 minutos começa ao selecionar o arquivo, não é renovada por edição ou renderização. Timer e checagem ao retornar à página/e durante ações descartam a mídia. Se a aba estiver suspensa, a limpeza é feita assim que a execução retoma.
 - Ao iniciar o download, a sessão é removida; a URL temporária da saída é revogada após uma curta janela para o navegador consumir o arquivo. O arquivo baixado e seu vídeo original no dispositivo não são apagados.
 - Remover, selecionar outro vídeo, navegar para fora e recarregar também descartam as referências e cancelam renderização em andamento. Não há migração nem mudança na API.
+
+Suporta fonte, contorno/caixa, cor, contraste automático, ajuste vertical e lista na tela. Navegadores integrados a redes sociais recebem recomendação para abrir Safari/Chrome antes de baixar.
