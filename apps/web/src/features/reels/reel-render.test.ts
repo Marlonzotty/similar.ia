@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REEL_TTL_MS, reelCrop, reelRemaining, reelWindow } from "./reel-render";
+import { REEL_TTL_MS, readableInk, reelCrop, reelRemaining, reelWindow } from "./reel-render";
 
 test("sessão fixa de 15 minutos não é renovada por edição", () => {
   const started = 1_000_000;
@@ -20,3 +20,5 @@ test("trecho respeita duração do arquivo e limite de 10 segundos", () => {
   assert.deepEqual(reelWindow(3, 5, 10), { start:0, duration:3 });
   assert.deepEqual(reelWindow(30, -10, 0), { start:0, duration:1 });
 });
+
+test("contraste automático para fundos claros e escuros",()=>{assert.equal(readableInk("#ffffff"),"#111111");assert.equal(readableInk("#5b162b"),"#ffffff");});

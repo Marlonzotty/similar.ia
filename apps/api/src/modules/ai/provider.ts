@@ -132,3 +132,19 @@ export async function createEmbeddings(inputs: string[]) {
 
   return ordered.map((item) => item.embedding as number[]);
 }
+
+// Text-only editorial requests: never receive files or user/CRM records.
+export async function createEditorialJsonResponse(instructions: string, prompt: string) {
+  const payload = await requestOpenAI<ResponsesApiPayload>("/responses", {
+    model: env.AI_PROVIDER_MODEL,
+    store: false,
+    input: [
+      { role: "developer", content: instructions },
+      { role: "user", content: [{ type: "input_text", text: prompt }] }
+    ],
+    max_output_tokens: 1200
+  });
+  const text = extractOutputText(payload);
+  if (!text) throw new Error("Empty editorial response");
+  return JSON.parse(text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, ""));
+}
