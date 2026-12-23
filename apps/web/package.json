@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint",
-    "test": "node --import tsx --test src/features/crm/workflows.test.ts src/features/crm/social-workflows.test.ts"
+    "test": "node --import tsx --test src/features/crm/workflows.test.ts src/features/crm/social-workflows.test.ts src/features/crm/legal-prompts.test.ts"
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",
