@@ -20,6 +20,7 @@ import { getStoredSessionToken } from "../../lib/auth";
 import {
   CRM_DOCUMENT_ACCEPT,
   createCrmItem,
+  getCrmClientOverview,
   downloadCrmDocumentFile,
   uploadCrmDocumentFile,
   updateCrmItem,
@@ -27,7 +28,7 @@ import {
   type CrmItem,
   type CrmSection
 } from "../../lib/api-client";
-import { brasiliaDay, deadlineLabels, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, type DeadlineGroup, leadDashboard, leadMatches, leadQueue, leadQueueLabels, leadStageLabels, type LeadQueue, type LeadStage } from "./workflows";
+import { brasiliaDay, deadlineLabels, displayCrmDate, hasDraftPlaceholders, messageDrafts, processDeadline, type DeadlineGroup, clientHasPendingDocuments, leadDashboard, leadMatches, leadQueue, leadQueueLabels, leadStageLabels, type LeadQueue, type LeadStage } from "./workflows";
 
 type FieldType = "text" | "textarea" | "date" | "number" | "select";
 
@@ -145,8 +146,8 @@ const sectionConfigs: SectionConfig[] = [
   {
     section: "clients",
     label: "Clientes",
-    description: "Clientes do escritório com status, área, valor e forma de pagamento.",
-    tableFields: ["name", "status", "practiceArea", "value", "paymentMethod", "phone"],
+    description: "Organize o atendimento, as pendências documentais e os processos de cada cliente.",
+    tableFields: ["name", "status", "practiceArea", "phone", "pendingDocuments"],
     fields: [
       { name: "name", label: "Nome", type: "text" },
       { name: "status", label: "Status", type: "select", options: optionsFrom(clientStatusLabels) },
@@ -154,7 +155,9 @@ const sectionConfigs: SectionConfig[] = [
       { name: "value", label: "Valor (R$)", type: "number" },
       { name: "paymentMethod", label: "Forma de pagamento", type: "text", placeholder: "Ex.: PIX, Crédito 2x" },
       { name: "phone", label: "Telefone", type: "text" },
-      { name: "notes", label: "OBS", type: "textarea" }
+      { name: "intakeSummary", label: "Resumo do atendimento", type: "textarea", maxLength: 5000, placeholder: "Demanda apresentada e informações confirmadas" },
+      { name: "pendingDocuments", label: "Documentos pendentes", type: "textarea", maxLength: 5000, placeholder: "Liste somente os documentos solicitados e ainda não recebidos" },
+      { name: "notes", label: "Observações", type: "textarea" }
     ]
   },
   {
@@ -282,6 +285,15 @@ export function CrmScreen() {
   const [formOpen, setFormOpen] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineGroup | "all">("all");
+  const [clientFilter, setClientFilter] = useState("all");
+  const [clientQuery, setClientQuery] = useState("");
+  const [selectedClient, setSelectedClient] = useState<CrmItem | null>(null);
+  const [clientOverview, setClientOverview] = useState<Awaited<ReturnType<typeof getCrmClientOverview>> | null>(null);
+  const [overviewError, setOverviewError] = useState("");
+  const [overviewRetry, setOverviewRetry] = useState(0);
+  const [clientOptions, setClientOptions] = useState<CrmItem[]>([]);
+  const [clientOptionsState, setClientOptionsState] = useState<"loading" | "ready" | "error">("loading");
+  const [clientOptionsRetry, setClientOptionsRetry] = useState(0);
   const [leadStage, setLeadStage] = useState<LeadStage | "all">("all");
   const [leadQueueFilter, setLeadQueueFilter] = useState<LeadQueue | "all">("all");
   const [leadQuery, setLeadQuery] = useState("");
@@ -289,9 +301,36 @@ export function CrmScreen() {
   const [copyStatus, setCopyStatus] = useState("");
   const messageField = useRef<HTMLTextAreaElement>(null);
   const leadView = activeSection.section === "leads";
+  const clientView = activeSection.section === "clients";
   const processView = activeSection.section === "processes";
   const messageView = activeSection.section === "message-templates";
   const documentView = activeSection.section === "documents";
+  const linkedView = processView || documentView;
+
+  useEffect(() => {
+    if (!linkedView || !formOpen || !canWrite) return;
+    let active = true;
+    setClientOptionsState("loading");
+    setClientOptions([]);
+    listCrmItems("clients", getStoredSessionToken()).then(({ items }) => {
+      if (active) { setClientOptions(items); setClientOptionsState("ready"); }
+    }).catch(() => { if (active) setClientOptionsState("error"); });
+    return () => { active = false; };
+  }, [linkedView, formOpen, canWrite, activeSection.section, clientOptionsRetry]);
+
+  useEffect(() => {
+    if (!clientView || !selectedClient) return;
+    let active = true;
+    setClientOverview(null);
+    setOverviewError("");
+    getCrmClientOverview(selectedClient.id, getStoredSessionToken()).then((overview) => {
+      if (active) setClientOverview(overview);
+    }).catch((error) => {
+      if (active) setOverviewError(error instanceof Error ? error.message : "Não foi possível carregar a ficha.");
+    });
+    return () => { active = false; };
+  }, [clientView, selectedClient, overviewRetry]);
+
 
   useEffect(() => {
     if (!processView && !leadView) return;
@@ -321,6 +360,9 @@ export function CrmScreen() {
   const visibleItems = leadRows
     ? leadRows.rows.filter(({ item, group }) => (leadStage === "all" || item.followUpStage === leadStage)
       && (leadQueueFilter === "all" || group === leadQueueFilter) && leadMatches(item, leadQuery)).map(({ item }) => item)
+    : clientView
+    ? items.filter((item) => (clientFilter === "all" || (clientFilter === "pending" ? clientHasPendingDocuments(item) : item.status === clientFilter))
+      && leadMatches(item, clientQuery))
     : processRows
     ? processRows.rows.filter(({ group }) => deadlineFilter === "all" || group === deadlineFilter).map(({ item }) => item)
     : items;
@@ -400,11 +442,14 @@ export function CrmScreen() {
       body[field.name] = field.type === "number" ? Number(raw) : raw;
     }
 
+    if (linkedView) body.clientId = formValues.clientId || null;
+
     try {
       if (editingId) await updateCrmItem(activeSection.section, editingId, body, token);
       else await createCrmItem(activeSection.section, body, token);
       setFeedback(editingId ? "Alterações salvas." : "Registro criado com sucesso.");
       if (leadView) { setLeadStage("all"); setLeadQueueFilter("all"); setLeadQuery(""); }
+      if (clientView) { setClientFilter("all"); setClientQuery(""); }
       setEditingId(null);
       setFormOpen(false);
       setFormValues({});
@@ -426,7 +471,12 @@ export function CrmScreen() {
       setLoading(true);
     }
     setActiveSection(next);
+    setSelectedClient(null);
+    setClientOverview(null);
+    setOverviewError("");
     if (next !== activeSection) {
+      setClientFilter("all");
+      setClientQuery("");
       setLeadStage("all");
       setLeadQueueFilter("all");
       setLeadQuery("");
@@ -443,7 +493,11 @@ export function CrmScreen() {
   function editItem(item: CrmItem) {
     setCopyStatus("");
     setEditingId(item.id);
-    setFormValues(Object.fromEntries(activeSection.fields.map(({ name }) => [name, String(item[name] ?? "")])));
+    setSelectedClient(null);
+    setFormValues({
+      ...Object.fromEntries(activeSection.fields.map(({ name }) => [name, String(item[name] ?? "")])),
+      ...(linkedView ? { clientId: String(item.clientId ?? "") } : {})
+    });
     setFeedback(null);
     setError(null);
     setFormOpen(true);
@@ -513,7 +567,7 @@ export function CrmScreen() {
         </div>
         {canWrite && !formOpen && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
           disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
-          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : "Novo registro"}
+          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : clientView ? "Novo cliente" : "Novo registro"}
         </button>}
       </div>
 
@@ -527,6 +581,66 @@ export function CrmScreen() {
           {feedback}
         </p>
       ) : null}
+
+      {canWrite && clientView && !loading && !loadFailed && !formOpen && !selectedClient && (
+        <section aria-label="Acompanhamento de clientes" className="mt-5 border-y border-border-muted py-4">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <span><strong className="text-bordeaux">{items.length}</strong> {items.length === 1 ? "cliente" : "clientes"}</span>
+            <span><strong className="text-bordeaux">{items.filter(clientHasPendingDocuments).length}</strong> com pendências documentais</span>
+            <span><strong className="text-bordeaux">{items.filter((item) => item.status === "ativo").length}</strong> em atendimento</span>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="grid min-w-0 gap-1 text-sm font-medium">Buscar cliente
+              <input type="search" className="min-h-11 min-w-0 rounded-md border border-border-muted bg-white px-3 text-base" placeholder="Nome, telefone ou área" value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} />
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm font-medium">Filtrar clientes
+              <select className="min-h-11 min-w-0 rounded-md border border-border-muted bg-white px-3 text-sm" value={clientFilter} onChange={(event) => setClientFilter(event.target.value)}>
+                <option value="all">Todos os clientes</option>
+                <option value="pending">Com pendências documentais</option>
+                {Object.entries(clientStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 text-sm text-ink-charcoal/75" role="status">Exibindo {visibleItems.length} de {items.length}.</p>
+        </section>
+      )}
+
+      {canWrite && clientView && selectedClient && !formOpen && (
+        <section className="mt-5 rounded-lg border border-border-muted bg-white p-4 sm:p-6" aria-label="Ficha do cliente">
+          <button type="button" className="mb-4 text-sm font-semibold text-bordeaux underline" onClick={() => { setSelectedClient(null); setClientOverview(null); }}>Voltar à lista de clientes</button>
+          <h3 className="font-serif text-2xl text-bordeaux [overflow-wrap:anywhere]">{String(selectedClient.name)}</h3>
+          {overviewError ? <p role="alert" className="mt-3 text-sm text-bordeaux">{overviewError} <button type="button" className="underline" onClick={() => setOverviewRetry((value) => value + 1)}>Tentar novamente</button></p> : !clientOverview ? <p role="status" className="mt-3 text-sm">Carregando ficha…</p> : (
+            <div className="mt-4 grid gap-5 [overflow-wrap:anywhere]">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                {["status", "practiceArea", "phone", "value", "paymentMethod"].map((field) => <div key={field}><dt className="font-semibold text-ink-charcoal/75">{fieldLabels[field]}</dt><dd>{formatCell(field, clientOverview.client[field])}</dd></div>)}
+              </dl>
+              <div className="border-t border-border-muted pt-4">
+                <h4 className="font-semibold text-bordeaux">Resumo do atendimento</h4>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{String(clientOverview.client.intakeSummary || "Nenhum resumo registrado.")}</p>
+                <h4 className="mt-4 font-semibold text-bordeaux">Documentos pendentes</h4>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{String(clientOverview.client.pendingDocuments || "Nenhuma pendência detalhada. Confira o status da documentação.")}</p>
+                {Boolean(clientOverview.client.notes) && <><h4 className="mt-4 font-semibold text-bordeaux">Observações</h4><p className="mt-1 whitespace-pre-wrap text-sm">{String(clientOverview.client.notes)}</p></>}
+              </div>
+              <div className="border-t border-border-muted pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-semibold text-bordeaux">Processos vinculados ({clientOverview.processes.length})</h4>
+                  <button type="button" className={`${rowActionClass} text-bordeaux`} onClick={() => handoff("processes", { clientId: selectedClient.id, clientName: String(selectedClient.name) })}>Preparar processo</button>
+                </div>
+                {clientOverview.processes.length ? <ul className="mt-2 divide-y divide-border-muted">{clientOverview.processes.map((process) => <li key={process.id} className="py-2 text-sm"><strong>{String(process.caseNumber || "Processo sem número")}</strong><p>{[process.court, process.phase, formatCell("status", process.status)].filter(Boolean).join(" / ")}</p><p>Prazo: {displayCrmDate(process.responseDeadline)}</p></li>)}</ul> : <p className="mt-2 text-sm text-ink-charcoal/75">Nenhum processo vinculado.</p>}
+              </div>
+              <div className="border-t border-border-muted pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-semibold text-bordeaux">Documentos vinculados ({clientOverview.documents.length})</h4>
+                  <button type="button" className={`${rowActionClass} text-bordeaux`} onClick={() => handoff("documents", { clientId: selectedClient.id, clientName: String(selectedClient.name) })}>Preparar documento</button>
+                </div>
+                {clientOverview.documents.length ? <ul className="mt-2 divide-y divide-border-muted">{clientOverview.documents.map((doc) => <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>{String(doc.title)}<span className="block text-xs text-ink-charcoal/75">{doc.hasFile ? "Arquivo anexado" : "Aguardando arquivo"}</span></span>{Boolean(doc.hasFile) && <button type="button" disabled={fileBusy} className={rowActionClass} onClick={() => void handleFile(doc)}>Baixar arquivo</button>}</li>)}</ul> : <p className="mt-2 text-sm text-ink-charcoal/75">Nenhum documento vinculado.</p>}
+              </div>
+              <p className="text-xs text-ink-charcoal/75">Registros antigos sem vínculo não são associados pelo nome. Para associá-los, edite o processo ou documento e selecione o cliente cadastrado.</p>
+              <button type="button" className="w-fit rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-white" onClick={() => editItem(clientOverview.client)}>Editar cliente</button>
+            </div>
+          )}
+        </section>
+      )}
 
       {canWrite && !loading && !loadFailed && leadRows && !formOpen && (
         <section aria-label="Funil de acompanhamento" className="mt-5 border-y border-border-muted py-4">
@@ -606,13 +720,26 @@ export function CrmScreen() {
           onSubmit={handleSubmit}
         >
           <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl text-bordeaux md:col-span-2">
-            {leadView ? (editingId ? "Editar lead" : "Novo lead") : editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
+            {clientView ? (editingId ? "Editar cliente" : "Novo cliente") : leadView ? (editingId ? "Editar lead" : "Novo lead") : editingId ? "Editar registro" : messageView ? "Rascunho de mensagem" : "Novo registro"}
           </h3>
           {leadView && <p className="text-sm md:col-span-2">Preencha o próximo retorno e a ação que deseja realizar. A etapa é atualizada por você; concluir não converte o lead em cliente automaticamente.</p>}
           {documentView && <p className="text-sm md:col-span-2">Salve o registro e use “Anexar arquivo” na lista.</p>}
           {messageView && <p className="text-sm md:col-span-2">
             Preencha os campos entre colchetes antes de copiar. Só salve se quiser guardar um modelo reutilizável e não inclua dados pessoais nele.
           </p>}
+          {linkedView && <div className="grid min-w-0 gap-1 text-sm md:col-span-2">
+            <label htmlFor="linked-client" className="font-semibold text-ink-charcoal/80">Cliente cadastrado (opcional)</label>
+            <select id="linked-client" className="min-h-11 min-w-0 rounded-md border border-border-muted bg-white px-3 text-sm" disabled={clientOptionsState !== "ready"} value={formValues.clientId ?? ""} onChange={(event) => {
+              const client = clientOptions.find((item) => item.id === event.target.value);
+              setFormValues((current) => ({ ...current, clientId: event.target.value, ...(client ? { clientName: String(client.name) } : {}) }));
+            }}>
+              <option value="">Sem vínculo (informar nome)</option>
+              {formValues.clientId && !clientOptions.some((client) => client.id === formValues.clientId) && <option value={formValues.clientId}>{formValues.clientName || "Cliente vinculado"}</option>}
+              {clientOptions.map((client) => <option key={client.id} value={client.id}>{String(client.name)}{client.phone ? " / " + String(client.phone) : ""}</option>)}
+            </select>
+            {clientOptionsState === "loading" && <p>Carregando clientes…</p>}
+            {clientOptionsState === "error" && <p role="alert">Não foi possível listar clientes. <button type="button" className="underline" onClick={() => setClientOptionsRetry((value) => value + 1)}>Tentar novamente</button></p>}
+          </div>}
           {activeSection.fields.map((field) => (
             <label key={field.name} className={field.type === "textarea" ? "grid gap-1 text-sm md:col-span-2" : "grid gap-1 text-sm"}>
               <span className="font-semibold text-ink-charcoal/80">{field.label}</span>
@@ -626,6 +753,7 @@ export function CrmScreen() {
                   }}
                   ref={messageView && field.name === "content" ? messageField : undefined}
                   placeholder={field.placeholder}
+                  maxLength={field.maxLength}
                   rows={messageView ? 5 : 3}
                   value={formValues[field.name] ?? ""}
                 />
@@ -646,6 +774,7 @@ export function CrmScreen() {
               ) : (
                 <input
                   className="min-w-0 rounded-md border border-border-muted bg-white px-3 py-2.5 text-base"
+                  readOnly={linkedView && field.name === "clientName" && Boolean(formValues.clientId)}
                   min={field.type === "number" ? 0 : undefined}
                   maxLength={field.maxLength}
                   onChange={(event) => setFormValues((current) => ({ ...current, [field.name]: event.target.value }))}
@@ -679,12 +808,12 @@ export function CrmScreen() {
         </p>
       ) : null}
 
-      {canWrite && !loadFailed && <section className="mt-5 overflow-x-auto rounded-lg border border-border-muted bg-white">
+      {canWrite && !loadFailed && !selectedClient && <section className="mt-5 overflow-x-auto rounded-lg border border-border-muted bg-white">
         {loading ? (
           <p className="p-5 text-sm text-ink-charcoal/70">Carregando…</p>
         ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
-            {leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
+            {clientView && (clientFilter !== "all" || clientQuery.trim()) ? "Nenhum cliente corresponde aos filtros." : leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
           </p>
         ) : (
           <table role="table" className="block w-full text-left text-sm md:table md:min-w-[640px]">
@@ -722,6 +851,10 @@ export function CrmScreen() {
                             </label>
                           )}
                         </div>
+                      ) : clientView && field === "pendingDocuments" ? (
+                        <span className="whitespace-pre-line [overflow-wrap:anywhere]">{item.pendingDocuments ? formatCell(field, item.pendingDocuments) : "Não detalhado"}</span>
+                      ) : linkedView && field === "clientName" ? (
+                        <div className="grid gap-1"><span>{formatCell(field, item[field])}</span><span className="text-xs text-ink-charcoal/75">{item.clientId ? "Vinculado" : "Sem vínculo"}</span></div>
                       ) : leadView && field === "name" ? (
                         <div className="grid gap-1">
                           <span className="font-semibold">{formatCell(field, item[field])}</span>
@@ -759,9 +892,10 @@ export function CrmScreen() {
                           <ChatCircleDotsIcon aria-hidden="true" size={17} />Preparar rascunho
                         </button>}
                         {leadView && <button type="button" disabled={saving || fileBusy} className={rowActionClass} onClick={() => handoff("clients", { name: String(item.name), phone: String(item.phone ?? ""), practiceArea: String(item.practiceArea ?? ""), value: String(item.quotedValue ?? "") })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar cadastro do cliente</button>}
-                        {activeSection.section === "clients" && <>
-                          <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>
-                          <button type="button" className={rowActionClass} onClick={() => handoff("documents", { clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar documento</button>
+                        {clientView && <>
+                          <button type="button" disabled={saving || fileBusy} className={rowActionClass} onClick={() => { setSelectedClient(item); setFeedback(null); setError(null); setFormOpen(false); }}>Ver ficha</button>
+                          <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientId: item.id, clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>
+                          <button type="button" className={rowActionClass} onClick={() => handoff("documents", { clientId: item.id, clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar documento</button>
                         </>}
                         {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className={rowActionClass} onClick={() => handoff("playbook")}><ArrowRightIcon aria-hidden="true" size={17} />Consultar pós-venda no playbook</button>}
                       </div>

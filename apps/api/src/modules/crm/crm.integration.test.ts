@@ -329,3 +329,53 @@ test("leads rejeitam datas inválidas e ações muito longas", async () => {
     }
   } finally { await app.close(); }
 });
+
+test("ficha reúne vínculos explícitos e protege IDs de outros usuários", async () => {
+  const owner = await login("admin@similiaria.local", "admin123");
+  const other = await login("client@similiaria.local", "client123");
+  try {
+    const headers = { authorization: `Bearer ${owner.token}` };
+    const foreignHeaders = { authorization: `Bearer ${other.token}` };
+    const create = (section: string, payload: object, auth = headers) =>
+      owner.app.inject({ method: "POST", url: `/api/v1/crm/${section}`, headers: auth, payload });
+    const client = await create("clients", { name: "Cliente fictício", intakeSummary: "Atendimento inicial", pendingDocuments: "Procuração" });
+    assert.equal(client.statusCode, 201);
+    const id = client.json().id;
+    const homonym = await create("clients", { name: "Cliente fictício" });
+    assert.equal(homonym.statusCode, 201);
+    const process = await create("processes", { clientId: id, clientName: "Nome desatualizado", caseNumber: "TESTE-001" });
+    const doc = await create("documents", { clientId: id, clientName: "Nome desatualizado", title: "Procuração" });
+    const legacy = await create("documents", { clientName: "Cliente fictício", title: "Sem vínculo" });
+    assert.equal(process.statusCode, 201);
+    assert.equal(doc.statusCode, 201);
+    assert.equal(legacy.statusCode, 201);
+    assert.equal(process.json().clientName, "Cliente fictício");
+    assert.equal(doc.json().clientName, "Cliente fictício");
+    assert.equal(doc.json().clientId, id);
+    const path = `/api/v1/crm/clients/${id}/overview`;
+    const overview = await owner.app.inject({ method: "GET", url: path, headers });
+    assert.equal(overview.statusCode, 200);
+    assert.equal(overview.json().client.pendingDocuments, "Procuração");
+    assert.equal(overview.json().client.intakeSummary, "Atendimento inicial");
+    assert.deepEqual(overview.json().processes.map((p: { id: string }) => p.id), [process.json().id]);
+    assert.deepEqual(overview.json().documents.map((d: { id: string }) => d.id), [doc.json().id]);
+    assert.equal(Object.hasOwn(overview.json().documents[0], "fileUrl"), false);
+    assert.equal((await other.app.inject({ method: "GET", url: path, headers: foreignHeaders })).statusCode, 404);
+    assert.equal((await owner.app.inject({ method: "GET", url: path })).statusCode, 401);
+    for (const section of ["processes", "documents"]) {
+      const data = section === "processes" ? { caseNumber: "OUTRO" } : { title: "Outro" };
+      const rejected = await create(section, { ...data, clientName: "Outro", clientId: id }, foreignHeaders);
+      assert.equal(rejected.statusCode, 404);
+      const unrelated = await create(section, { ...data, clientName: "Outro" }, foreignHeaders);
+      assert.equal(unrelated.statusCode, 201);
+      const patch = await other.app.inject({ method: "PATCH", url: `/api/v1/crm/${section}/${unrelated.json().id}`, headers: foreignHeaders, payload: { clientId: id } });
+      assert.equal(patch.statusCode, 404);
+    }
+    const linkedOld = await owner.app.inject({ method: "PATCH", url: `/api/v1/crm/documents/${legacy.json().id}`, headers, payload: { clientId: homonym.json().id } });
+    assert.equal(linkedOld.statusCode, 200);
+    assert.equal(linkedOld.json().clientId, homonym.json().id);
+    const unlink = await owner.app.inject({ method: "PATCH", url: `/api/v1/crm/documents/${linkedOld.json().id}`, headers, payload: { clientId: null } });
+    assert.equal(unlink.statusCode, 200);
+    assert.equal(unlink.json().clientId, null);
+  } finally { await owner.app.close(); await other.app.close(); }
+});

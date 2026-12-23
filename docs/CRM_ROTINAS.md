@@ -7,6 +7,15 @@ A migração adiciona `crm_leads.next_contact_at` e `crm_leads.next_action` sem 
 
 Referência de fluxo: [lead-triage](https://skills.sh/anthropics/knowledge-work-plugins/lead-triage). Adaptação determinística aos campos reais, sem instalar a skill nem enviar dados a terceiros.
 
+## Clientes
+Use o resumo do atendimento e a lista de documentos pendentes para registrar apenas informações necessárias e confirmadas. A lista de clientes permite pesquisa e filtro por status ou pendência documental; o status continua manual. Não há recomendação automática de aceitação de caso, nem envio de dados a IA.
+
+A ficha reúne processos e documentos explicitamente vinculados pelo ID do cliente. Os botões de preparação preenchem o formulário, mas só salvar cria um registro. Ao editar um processo ou documento já existente, selecione um cliente cadastrado para vinculá-lo, ou mantenha o nome livre. Homônimos e registros antigos não são associados automaticamente; o vínculo continua estável se o nome do cliente for editado. O servidor valida que cliente e registro pertencem ao login autenticado; a ficha não expõe caminhos privados do R2. A lista de pendências é manual, não é inferida pelo número de anexos.
+
+Migração aditiva: `crm_clients.intake_summary`, `crm_clients.pending_documents` e `crm_processes.client_id` (FK opcional). O vínculo em documentos usa a coluna que já existia. Startup e readiness verificam as novas colunas, sem apagar registros. Faça backup e valide a migração antes do deploy.
+
+Referência: [client-intake](https://skills.sh/anthropics/claude-for-legal/client-intake), adaptada ao escritório, sem instalar a skill.
+
 ## Processos
 Cadastre a data conferida, a fonte e o responsável pelo prazo. Fonte e responsável são opcionais e ficam associados ao registro do processo; o campo responsável não muda permissões nem dispara comunicações. Use **Filtrar por prazo** para ver processos vencidos, do dia ou de períodos futuros. Os agrupamentos comparam a data cadastrada com o dia civil de Brasília e não contam dias úteis, feriados ou suspensões judiciais. Processos concluídos não entram nos alertas. Não há disparo de notificação fora da tela.
 

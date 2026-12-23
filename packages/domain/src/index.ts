@@ -288,6 +288,8 @@ export type CrmClient = {
   id: string;
   name: string;
   status: CrmClientStatus;
+  intakeSummary?: string;
+  pendingDocuments?: string;
   practiceArea: string;
   value: number | null;
   paymentMethod: string;
@@ -306,6 +308,7 @@ export type CrmProcessStatus = (typeof crmProcessStatusValues)[number];
 
 export type CrmProcess = {
   id: string;
+  clientId?: string | null;
   clientName: string;
   court: string;
   caseNumber: string;

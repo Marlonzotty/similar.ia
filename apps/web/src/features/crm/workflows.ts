@@ -126,3 +126,10 @@ export function leadDashboard<T extends LeadData>(leads: T[], today: string) {
     || String(a.item.name ?? "").localeCompare(String(b.item.name ?? ""), "pt-BR"));
   return { rows, counts, stageCounts };
 }
+
+// A text note is an explicit outstanding item even if the manual status was
+// changed. A blank note does not prove that documentation is complete.
+export function clientHasPendingDocuments(client: Record<string, unknown>) {
+  return ["aguardando_documentacao", "cobrar_documentacao"].includes(String(client.status))
+    || Boolean(String(client.pendingDocuments ?? "").trim());
+}

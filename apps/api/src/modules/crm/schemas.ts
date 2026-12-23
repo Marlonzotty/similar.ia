@@ -33,6 +33,8 @@ export const updateLeadSchema = createLeadSchema.partial();
 export const createClientSchema = z.object({
   name: z.string().trim().min(1).max(200),
   status: z.enum(crmClientStatusValues).default("aguardando_documentacao"),
+  intakeSummary: longText.optional(),
+  pendingDocuments: longText.optional(),
   practiceArea: z.string().trim().max(120).default(""),
   value: optionalMoney,
   paymentMethod: z.string().trim().max(120).default(""),
@@ -42,6 +44,7 @@ export const createClientSchema = z.object({
 export const updateClientSchema = createClientSchema.partial();
 
 export const createProcessSchema = z.object({
+  clientId: z.string().uuid().nullable().optional(),
   clientName: z.string().trim().min(1).max(200),
   court: z.string().trim().max(20).default(""),
   caseNumber: z.string().trim().max(60).default(""),
@@ -55,6 +58,7 @@ export const createProcessSchema = z.object({
 export const updateProcessSchema = createProcessSchema.partial();
 
 export const createClientDocumentSchema = z.object({
+  clientId: z.string().uuid().nullable().optional(),
   clientName: z.string().trim().min(1).max(200),
   title: z.string().trim().min(1).max(300),
   notes: longText.default("")

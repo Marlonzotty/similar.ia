@@ -434,6 +434,10 @@ export async function listCrmItems(section: CrmSection, token: string | null) {
   return request<{ items: CrmItem[] }>(`/api/v1/crm/${section}`, { token });
 }
 
+export async function getCrmClientOverview(id: string, token: string | null) {
+  return request<{ client: CrmItem; processes: CrmItem[]; documents: CrmItem[] }>(`/api/v1/crm/clients/${encodeURIComponent(id)}/overview`, { token });
+}
+
 export async function createCrmItem(section: CrmSection, body: Record<string, unknown>, token: string | null) {
   return request<CrmItem>(`/api/v1/crm/${section}`, { method: "POST", body, token });
 }

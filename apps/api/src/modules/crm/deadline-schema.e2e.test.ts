@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 // Only an explicitly selected disposable local database may be used.
 const database = process.env.CRM_SCHEMA_TEST_DATABASE_URL;
-test("CRM schema upgrade retains old rows and repairs deadline and lead writes", { skip: !database }, async () => {
+test("CRM schema upgrade retains old rows and repairs deadline, lead and client writes", { skip: !database }, async () => {
   const target = new URL(database!);
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(target.hostname));
   assert.match(target.pathname, /^\/similiaria_crm_schema_test(?:_[a-z0-9]+)?$/);
@@ -28,7 +28,11 @@ test("CRM schema upgrade retains old rows and repairs deadline and lead writes",
     const legacySql = oldSql.replace(/ALTER TABLE crm_leads\s+ADD COLUMN IF NOT EXISTS next_contact_at DATE,\s+ADD COLUMN IF NOT EXISTS next_action VARCHAR\(300\);/, "");
     assert.notEqual(legacySql, oldSql);
     await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/ingestion.sql"), "utf8"));
-    await queryDatabase(legacySql);
+    const beforeIntakeSql = legacySql
+      .replace(/ALTER TABLE crm_clients\s+ADD COLUMN IF NOT EXISTS intake_summary TEXT,\s+ADD COLUMN IF NOT EXISTS pending_documents TEXT;/, "")
+      .replace(/ALTER TABLE crm_processes\s+ADD COLUMN IF NOT EXISTS client_id UUID REFERENCES crm_clients\(id\) ON DELETE SET NULL;/, "");
+    assert.notEqual(beforeIntakeSql, legacySql);
+    await queryDatabase(beforeIntakeSql);
     await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/editorial.sql"), "utf8"));
     await app.ready();
 
@@ -47,6 +51,7 @@ test("CRM schema upgrade retains old rows and repairs deadline and lead writes",
     const leadUrl = "/api/v1/crm/leads";
     const oldLead = await queryDatabase("INSERT INTO crm_leads (owner_user_id, name, follow_up_stage) VALUES ($1, $2, $3) RETURNING id",
       [auth.user.id, "Lead anterior", "follow_up_2"]);
+    const oldClient = await queryDatabase("INSERT INTO crm_clients (owner_user_id, name) VALUES ($1, $2) RETURNING id", [auth.user.id, "Cliente anterior"]);
     await assert.rejects(verifyCrmDatabase, { code: "42703" });
     const notReady = await app.inject({ method: "GET", url: "/api/v1/readiness" });
     assert.equal(notReady.statusCode, 503);
@@ -88,6 +93,24 @@ test("CRM schema upgrade retains old rows and repairs deadline and lead writes",
     assert.equal(cleared.statusCode, 200);
     assert.equal(cleared.json().nextContactAt, null);
     assert.equal(cleared.json().nextAction, "");
+    const clientUrl = "/api/v1/crm/clients";
+    const clientUpdate = await app.inject({ method: "PATCH", url: `${clientUrl}/${oldClient.rows[0].id}`, headers,
+      payload: { intakeSummary: "Atendimento fictício", pendingDocuments: "Procuração" } });
+    assert.equal(clientUpdate.statusCode, 200);
+    assert.equal(clientUpdate.json().name, "Cliente anterior");
+    assert.equal(clientUpdate.json().pendingDocuments, "Procuração");
+    const linked = await app.inject({ method: "PATCH", url: `${url}/${oldId}`, headers, payload: { clientId: oldClient.rows[0].id } });
+    assert.equal(linked.statusCode, 200);
+    assert.equal(linked.json().responseDeadline, "2027-01-04");
+    assert.equal(linked.json().clientId, oldClient.rows[0].id);
+    const document = await app.inject({ method: "POST", url: "/api/v1/crm/documents", headers,
+      payload: { clientId: oldClient.rows[0].id, clientName: "Cliente anterior", title: "Procuração" } });
+    assert.equal(document.statusCode, 201);
+    const overview = await app.inject({ method: "GET", url: `${clientUrl}/${oldClient.rows[0].id}/overview`, headers });
+    assert.equal(overview.statusCode, 200);
+    assert.equal(overview.json().client.intakeSummary, "Atendimento fictício");
+    assert.equal(overview.json().processes[0].id, oldId);
+    assert.equal(overview.json().documents[0].id, document.json().id);
   } finally {
     await app.close();
     await closeDatabase();
