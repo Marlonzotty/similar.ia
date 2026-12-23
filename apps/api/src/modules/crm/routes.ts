@@ -26,6 +26,7 @@ import {
 type CrudConfig = {
   basePath: string;
   present?: (record: unknown) => unknown;
+  clientLinked?: boolean;
   createSchema: z.ZodTypeAny;
   updateSchema: z.ZodTypeAny;
   collection: {
@@ -34,6 +35,15 @@ type CrudConfig = {
     update: (ownerId: string, id: string, input: any) => Promise<unknown | null>;
   };
 };
+
+// A relation is accepted only when the client is owned by the caller.
+async function resolveClientLink(ownerId: string, input: Record<string, unknown>, existingId?: unknown) {
+  const id = input.clientId === undefined ? existingId : input.clientId;
+  if (typeof id !== "string") return input;
+  const client = (await crmStore.clients.list(ownerId)).find((record) => record.id === id);
+  if (!client) return null;
+  return { ...input, clientId: client.id, clientName: client.name };
+}
 
 // O CRM inteiro fica dentro do login: qualquer usuario autenticado tem o
 // proprio CRM, e cada rota opera apenas nos registros do dono (ownerId).
@@ -53,7 +63,9 @@ function registerCrud(app: FastifyInstance, config: CrudConfig) {
     { preHandler: app.authenticate },
     async (request, reply) => {
       const actor = getActorFromRequest(request);
-      const input = config.createSchema.parse(request.body ?? {});
+      const parsed = config.createSchema.parse(request.body ?? {});
+      const input = config.clientLinked ? await resolveClientLink(actor.id, parsed) : parsed;
+      if (!input) return reply.code(404).send({ message: "Cliente não encontrado" });
       const created = await config.collection.create(actor.id, input);
       return reply.code(201).send(config.present?.(created) ?? created);
     }
@@ -65,7 +77,14 @@ function registerCrud(app: FastifyInstance, config: CrudConfig) {
     async (request, reply) => {
       const actor = getActorFromRequest(request);
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const input = config.updateSchema.parse(request.body ?? {});
+      const parsed = config.updateSchema.parse(request.body ?? {});
+      let input = parsed;
+      if (config.clientLinked) {
+        const existing = (await config.collection.list(actor.id)).find((record) => (record as { id: string }).id === id) as { clientId?: string | null } | undefined;
+        if (!existing) return reply.code(404).send({ message: "Item não encontrado" });
+        input = await resolveClientLink(actor.id, parsed, existing.clientId);
+        if (!input) return reply.code(404).send({ message: "Cliente não encontrado" });
+      }
       const updated = await config.collection.update(actor.id, id, input);
 
       if (!updated) {
@@ -138,19 +157,36 @@ export async function registerCrmRoutes(app: FastifyInstance) {
     collection: crmStore.clients
   });
 
+  app.get("/api/v1/crm/clients/:id/overview", { preHandler: app.authenticate }, async (request, reply) => {
+    const actor = getActorFromRequest(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const client = (await crmStore.clients.list(actor.id)).find((item) => item.id === id);
+    if (!client) return reply.code(404).send({ message: "Cliente não encontrado" });
+    const [processes, documents] = await Promise.all([
+      crmStore.processes.list(actor.id), crmStore.clientDocuments.list(actor.id)
+    ]);
+    return {
+      client,
+      processes: processes.filter((item) => item.clientId === id),
+      documents: documents.filter((item) => item.clientId === id).map(presentDocument)
+    };
+  });
+
   registerCrud(app, {
     basePath: "/api/v1/crm/processes",
     createSchema: createProcessSchema,
     updateSchema: updateProcessSchema,
-    collection: crmStore.processes
+    collection: crmStore.processes,
+    clientLinked: true
   });
 
   registerCrud(app, {
     basePath: "/api/v1/crm/documents",
     createSchema: createClientDocumentSchema,
     updateSchema: updateClientDocumentSchema,
-    collection: { ...crmStore.clientDocuments, create: (actor, input) => crmStore.clientDocuments.create(actor, { ...input, fileUrl: "", clientId: null }) },
-    present: presentDocument
+    collection: { ...crmStore.clientDocuments, create: (actor, input) => crmStore.clientDocuments.create(actor, { ...input, fileUrl: "", clientId: input.clientId ?? null }) },
+    present: presentDocument,
+    clientLinked: true
   });
 
   registerCrud(app, {

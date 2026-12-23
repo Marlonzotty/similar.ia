@@ -5,7 +5,8 @@
       "refine/home-escritorio-auditoria": false,
       "feat/crm-rotinas-escritorio": false,
       "fix/crm-deadline-schema": false,
-      "feat/crm-lead-triage": false
+      "feat/crm-lead-triage": false,
+      "feat/crm-client-intake": false
     }
   }
 }

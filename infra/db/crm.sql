@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS crm_clients (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Ficha opcional, sem preencher ou sobrescrever clientes antigos.
+ALTER TABLE crm_clients
+  ADD COLUMN IF NOT EXISTS intake_summary TEXT,
+  ADD COLUMN IF NOT EXISTS pending_documents TEXT;
+
 CREATE TABLE IF NOT EXISTS crm_processes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_user_id TEXT NOT NULL,
@@ -72,6 +77,10 @@ CREATE TABLE IF NOT EXISTS crm_processes (
 ALTER TABLE crm_processes
   ADD COLUMN IF NOT EXISTS deadline_source VARCHAR(300),
   ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR(120);
+
+-- Vínculo explícito; não vincular registros históricos por nome.
+ALTER TABLE crm_processes
+  ADD COLUMN IF NOT EXISTS client_id UUID REFERENCES crm_clients(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_crm_processes_status ON crm_processes(status);
 
