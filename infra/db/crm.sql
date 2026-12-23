@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS crm_leads (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Agenda opcional de acompanhamento; não modifica os leads existentes.
+ALTER TABLE crm_leads
+  ADD COLUMN IF NOT EXISTS next_contact_at DATE,
+  ADD COLUMN IF NOT EXISTS next_action VARCHAR(300);
+
 CREATE TABLE IF NOT EXISTS crm_clients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_user_id TEXT NOT NULL,

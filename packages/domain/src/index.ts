@@ -267,6 +267,8 @@ export type CrmLead = {
   notes: string;
   source: string;
   lastContactAt: string | null;
+  nextContactAt?: string | null;
+  nextAction?: string;
   followUpStage: CrmFollowUpStage;
   quotedValue: number | null;
   createdAt: string;

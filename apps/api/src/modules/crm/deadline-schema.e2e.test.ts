@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 // Only an explicitly selected disposable local database may be used.
 const database = process.env.CRM_SCHEMA_TEST_DATABASE_URL;
-test("CRM schema upgrade retains old rows and repairs deadline writes", { skip: !database }, async () => {
+test("CRM schema upgrade retains old rows and repairs deadline and lead writes", { skip: !database }, async () => {
   const target = new URL(database!);
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(target.hostname));
   assert.match(target.pathname, /^\/similiaria_crm_schema_test(?:_[a-z0-9]+)?$/);
@@ -25,8 +25,10 @@ test("CRM schema upgrade retains old rows and repairs deadline writes", { skip: 
     const sql = await readFile(resolve(process.cwd(), "../../infra/db/crm.sql"), "utf8");
     const oldSql = sql.replace(/ALTER TABLE crm_processes\s+ADD COLUMN IF NOT EXISTS deadline_source VARCHAR\(300\),\s+ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR\(120\);/, "");
     assert.notEqual(oldSql, sql);
+    const legacySql = oldSql.replace(/ALTER TABLE crm_leads\s+ADD COLUMN IF NOT EXISTS next_contact_at DATE,\s+ADD COLUMN IF NOT EXISTS next_action VARCHAR\(300\);/, "");
+    assert.notEqual(legacySql, oldSql);
     await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/ingestion.sql"), "utf8"));
-    await queryDatabase(oldSql);
+    await queryDatabase(legacySql);
     await queryDatabase(await readFile(resolve(process.cwd(), "../../infra/db/editorial.sql"), "utf8"));
     await app.ready();
 
@@ -42,6 +44,9 @@ test("CRM schema upgrade retains old rows and repairs deadline writes", { skip: 
       [auth.user.id, "Cliente fictício anterior", "2027-01-04"]
     );
     const oldId = old.rows[0].id;
+    const leadUrl = "/api/v1/crm/leads";
+    const oldLead = await queryDatabase("INSERT INTO crm_leads (owner_user_id, name, follow_up_stage) VALUES ($1, $2, $3) RETURNING id",
+      [auth.user.id, "Lead anterior", "follow_up_2"]);
     await assert.rejects(verifyCrmDatabase, { code: "42703" });
     const notReady = await app.inject({ method: "GET", url: "/api/v1/readiness" });
     assert.equal(notReady.statusCode, 503);
@@ -70,6 +75,19 @@ test("CRM schema upgrade retains old rows and repairs deadline writes", { skip: 
     assert.equal(before.deadlineSource, "");
     assert.equal(after.deadlineSource, payload.deadlineSource);
     assert.equal(after.deadlineOwner, payload.deadlineOwner);
+    const newLead = await app.inject({ method: "POST", url: leadUrl, headers,
+      payload: { name: "Novo lead", nextContactAt: "2027-01-05", nextAction: "Confirmar atendimento" } });
+    assert.equal(newLead.statusCode, 201);
+    const leads = (await app.inject({ method: "GET", url: leadUrl, headers })).json().items;
+    assert.equal(leads.find((lead: { id: string }) => lead.id === oldLead.rows[0].id).followUpStage, "follow_up_2");
+    assert.equal(leads.find((lead: { id: string }) => lead.id === oldLead.rows[0].id).nextContactAt, null);
+    assert.equal(leads.find((lead: { id: string }) => lead.id === newLead.json().id).nextContactAt, "2027-01-05");
+    assert.equal(leads.find((lead: { id: string }) => lead.id === newLead.json().id).nextAction, "Confirmar atendimento");
+    const cleared = await app.inject({ method: "PATCH", url: `${leadUrl}/${newLead.json().id}`, headers,
+      payload: { nextContactAt: null, nextAction: "" } });
+    assert.equal(cleared.statusCode, 200);
+    assert.equal(cleared.json().nextContactAt, null);
+    assert.equal(cleared.json().nextAction, "");
   } finally {
     await app.close();
     await closeDatabase();

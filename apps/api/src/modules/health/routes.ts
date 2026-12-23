@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { queryDatabase } from "../../db/client";
 import { env } from "../../config/env";
-import { verifyCrmDeadlineColumns } from "../crm/repository";
+import { verifyCrmDatabase } from "../crm/repository";
 import { getMetricsSnapshot } from "../../observability/metrics";
 
 export async function registerHealthRoutes(app: FastifyInstance) {
@@ -20,7 +20,7 @@ export async function registerHealthRoutes(app: FastifyInstance) {
     try {
       await queryDatabase("SELECT 1");
       databaseOk = true;
-      if (checkCrmSchema) await verifyCrmDeadlineColumns();
+      if (checkCrmSchema) await verifyCrmDatabase();
       return {
         status: "ready",
         checks: {

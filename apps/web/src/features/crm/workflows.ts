@@ -66,3 +66,63 @@ export const messageDrafts = [
 export function hasDraftPlaceholders(text: string) {
   return /\[[^\]\r\n]+\]/u.test(text);
 }
+
+// The pipeline preserves its four existing stages. Scheduling is explicit;
+// no inferred prospect score, automatic communication or automatic conversion.
+export const leadStageLabels = {
+  follow_up_1: "Follow-up 1",
+  follow_up_2: "Follow-up 2",
+  follow_up_3: "Follow-up 3",
+  concluido: "Concluído"
+} as const;
+export type LeadStage = keyof typeof leadStageLabels;
+export const leadQueueLabels = {
+  overdue: "Retorno atrasado",
+  today: "Retorno hoje",
+  unscheduled: "Sem retorno agendado",
+  upcoming: "Retorno futuro",
+  closed: "Concluído"
+} as const;
+export type LeadQueue = keyof typeof leadQueueLabels;
+type LeadData = Record<string, unknown>;
+
+export function leadQueue(lead: LeadData, today: string): LeadQueue {
+  if (lead.followUpStage === "concluido") return "closed";
+  const next = parseDay(lead.nextContactAt);
+  const start = parseDay(today);
+  if (next === null || start === null) return "unscheduled";
+  if (next < start) return "overdue";
+  if (next === start) return "today";
+  return "upcoming";
+}
+
+function searchable(value: unknown) {
+  return String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
+}
+
+export function leadMatches(lead: LeadData, query: string) {
+  const normalized = searchable(query.trim());
+  if (!normalized) return true;
+  const fields = [lead.name, lead.phone, lead.practiceArea, lead.source, lead.nextAction];
+  if (fields.some((field) => searchable(field).includes(normalized))) return true;
+  return /^[+\d()\s.-]+$/.test(normalized)
+    && normalized.replace(/\D/g, "").length > 0
+    && String(lead.phone ?? "").replace(/\D/g, "").includes(normalized.replace(/\D/g, ""));
+}
+
+export function leadDashboard<T extends LeadData>(leads: T[], today: string) {
+  const queue = Object.keys(leadQueueLabels) as LeadQueue[];
+  const stages = Object.keys(leadStageLabels) as LeadStage[];
+  const counts = Object.fromEntries(queue.map((key) => [key, 0])) as Record<LeadQueue, number>;
+  const stageCounts = Object.fromEntries(stages.map((key) => [key, 0])) as Record<LeadStage, number>;
+  const rows = leads.map((item) => ({ item, group: leadQueue(item, today) }));
+  for (const { item, group } of rows) {
+    counts[group]++;
+    if (stages.includes(item.followUpStage as LeadStage)) stageCounts[item.followUpStage as LeadStage]++;
+  }
+  rows.sort((a, b) => queue.indexOf(a.group) - queue.indexOf(b.group)
+    || String(a.item.nextContactAt ?? "").localeCompare(String(b.item.nextContactAt ?? ""))
+    || String(a.item.lastContactAt ?? "").localeCompare(String(b.item.lastContactAt ?? ""))
+    || String(a.item.name ?? "").localeCompare(String(b.item.name ?? ""), "pt-BR"));
+  return { rows, counts, stageCounts };
+}

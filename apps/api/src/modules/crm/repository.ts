@@ -123,6 +123,8 @@ const leadFromRow = (row: Row): CrmLead =>
     notes: row.notes ?? "",
     source: row.source ?? "",
     lastContactAt: toIsoDate(row.last_contact_at),
+    nextContactAt: toIsoDate(row.next_contact_at),
+    nextAction: row.next_action ?? "",
     followUpStage: row.follow_up_stage,
     quotedValue: toMoney(row.quoted_value)
   });
@@ -263,6 +265,8 @@ export const dbCrmStore: CrmStore = {
       notes: "notes",
       source: "source",
       lastContactAt: "last_contact_at",
+      nextContactAt: "next_contact_at",
+      nextAction: "next_action",
       followUpStage: "follow_up_stage",
       quotedValue: "quoted_value"
     },
@@ -348,44 +352,51 @@ async function verifyCrmOwnerTables() {
   for (const table of tables) await queryDatabase(`SELECT owner_user_id FROM crm_${table} LIMIT 0`);
 }
 
-export async function verifyCrmDeadlineColumns() {
-  await queryDatabase("SELECT deadline_source, deadline_owner FROM crm_processes LIMIT 0");
-}
+// Fixed, additive migrations; identifiers never come from a request.
+const crmColumnUpgrades = [
+  {
+    table: "crm_processes",
+    verify: "SELECT deadline_source, deadline_owner FROM crm_processes LIMIT 0",
+    alter: "ALTER TABLE crm_processes ADD COLUMN IF NOT EXISTS deadline_source VARCHAR(300), ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR(120)"
+  },
+  {
+    table: "crm_leads",
+    verify: "SELECT next_contact_at, next_action FROM crm_leads LIMIT 0",
+    alter: "ALTER TABLE crm_leads ADD COLUMN IF NOT EXISTS next_contact_at DATE, ADD COLUMN IF NOT EXISTS next_action VARCHAR(300)"
+  }
+] as const;
 
 export async function verifyCrmDatabase() {
   await verifyCrmOwnerTables();
-  await verifyCrmDeadlineColumns();
+  for (const upgrade of crmColumnUpgrades) await queryDatabase(upgrade.verify);
 }
 
-// Upgrade narrowly scoped to the two optional fields introduced by PR #9.
-// A healthy schema uses no DDL, so the running account need not own tables.
+// Healthy tables require no DDL; legacy/unowned tables are never repaired.
 export async function prepareCrmDatabase(): Promise<boolean> {
   await verifyCrmOwnerTables();
-  try {
-    await verifyCrmDeadlineColumns();
-    return false;
-  } catch (error) {
-    if (!(error instanceof Error) || (error as { code?: string }).code !== "42703") throw error;
+  const missing: (typeof crmColumnUpgrades)[number][] = [];
+  for (const upgrade of crmColumnUpgrades) {
+    try {
+      await queryDatabase(upgrade.verify);
+    } catch (error) {
+      if (!(error instanceof Error) || (error as { code?: string }).code !== "42703") throw error;
+      const owner = await queryDatabase(`SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass($1) AND attname = 'owner_user_id'
+          AND attnotnull AND NOT attisdropped`, [upgrade.table]);
+      if (owner.rowCount !== 1) throw new Error("CRM schema requires explicit legacy migration review");
+      missing.push(upgrade);
+    }
   }
-
-  // Do not repair an unowned legacy table or hide a different migration error.
-  const owner = await queryDatabase(`SELECT 1 FROM pg_attribute
-    WHERE attrelid = to_regclass('crm_processes') AND attname = 'owner_user_id'
-      AND attnotnull AND NOT attisdropped`);
-  if (owner.rowCount !== 1) throw new Error("CRM process schema requires explicit legacy migration review");
-
+  if (!missing.length) return false;
   try {
     await withTransaction(async (client) => {
       await client.query("SET LOCAL lock_timeout = '5s'");
       await client.query("SET LOCAL statement_timeout = '15s'");
-      // Same additive, nullable columns as infra/db/crm.sql. No data rewrite.
-      await client.query(`ALTER TABLE crm_processes
-        ADD COLUMN IF NOT EXISTS deadline_source VARCHAR(300),
-        ADD COLUMN IF NOT EXISTS deadline_owner VARCHAR(120)`);
+      for (const upgrade of missing) await client.query(upgrade.alter);
     });
   } catch (error) {
-    throw new Error("CRM deadline columns missing; apply npm run db:migrate with the database owner after backup", { cause: error });
+    throw new Error("CRM optional columns missing; apply npm run db:migrate with the database owner after backup", { cause: error });
   }
-  await verifyCrmDeadlineColumns();
+  await verifyCrmDatabase();
   return true;
 }
