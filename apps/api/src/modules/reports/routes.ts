@@ -185,6 +185,11 @@ export async function registerReportRoutes(app: FastifyInstance) {
         return reply.code(403).send({ message: "Clients can only generate topics for published reports" });
       }
 
+      // Generating topics returns excerpts and citations from the full report, not the free preview.
+      if (actor.role === "client" && !await hasPurchasedLaudAccess(actor.id, report.id)) {
+        return reply.code(403).send({ message: "Abra o laudo com créditos antes de gerar tópicos." });
+      }
+
       const rateLimitError = validateLegalTopicsRateLimit(actor);
 
       if (rateLimitError) {

@@ -89,6 +89,9 @@ function scoreReportLexically(report: Report, query: string): SearchExplanation 
 
   const fields = [
     { key: "title", value: report.title, weight: 3 },
+    { key: "cboCode", value: report.cboCode, weight: 2 },
+    { key: "cnaeCode", value: report.cnaeCode, weight: 2 },
+    { key: "catalogThemes", value: report.catalogPreview?.themes.map((theme) => theme.label).join(" ") ?? "", weight: 1 },
     { key: "technicalSummary", value: report.technicalSummary, weight: 3 },
     { key: "conclusionText", value: report.conclusionText, weight: 2 },
     { key: "workActivity", value: report.workActivity, weight: 2 },
@@ -154,6 +157,9 @@ function scoreReportLexically(report: Report, query: string): SearchExplanation 
 }
 
 function buildReportSearchText(report: Report) {
+  if (report.catalogPreview) {
+    return [report.title, report.jobTitle, report.cboCode, report.cnaeCode, report.stateCode, report.thesisType, ...report.catalogPreview.themes.map((theme) => theme.label)].filter((text) => text !== "Não informado").join("\n");
+  }
   return [
     report.title,
     report.jobTitle,
@@ -192,7 +198,8 @@ function cosineSimilarity(left: number[], right: number[]) {
 }
 
 function canUseReportForSemanticSearch(report: Report) {
-  return !report.isSensitive && !report.hasPersonalData && report.anonymizationStatus === "sanitized";
+  // Imported records can only be embedded using the coarse, allowlisted catalogue projection.
+  return Boolean(report.catalogPreview) || (!report.isSensitive && !report.hasPersonalData && report.anonymizationStatus === "sanitized");
 }
 
 async function scoreReportsSemantically(reports: Report[], query: string) {
@@ -254,7 +261,14 @@ function buildSearchResultItem(report: Report, explanation: SearchExplanation): 
       documentType: report.documentType,
       cboCode: report.cboCode,
       cnaeCode: report.cnaeCode,
-      harmfulAgentIds: report.harmfulAgentIds
+      harmfulAgentIds: report.harmfulAgentIds,
+      ...(report.catalogPreview ? { preview: {
+        jobTitle: report.catalogPreview.jobTitle,
+        themes: report.catalogPreview.themes,
+        evidence: report.catalogPreview.evidence,
+        conflicts: report.catalogPreview.conflicts,
+        aiReviewed: report.catalogPreview.aiReviewed
+      }} : {})
     }
   };
 }
@@ -314,7 +328,7 @@ export async function getSearchFiltersService(actor: SearchActor): Promise<Searc
     cboCodes: Array.from(new Set(visibleReports.map((report) => report.cboCode))).sort(),
     cnaeCodes: Array.from(new Set(visibleReports.map((report) => report.cnaeCode))).sort(),
     stateCodes: Array.from(new Set(visibleReports.map((report) => report.stateCode))).sort(),
-    years: Array.from(new Set(visibleReports.map((report) => report.documentYear))).sort((a, b) => b - a),
+    years: Array.from(new Set(visibleReports.map((report) => report.documentYear).filter((year) => year > 0))).sort((a, b) => b - a),
     documentTypes: Array.from(new Set(visibleReports.map((report) => report.documentType))).sort(),
     thesisTypes: Array.from(new Set(visibleReports.map((report) => report.thesisType))).sort(),
     harmfulAgents: Array.from(

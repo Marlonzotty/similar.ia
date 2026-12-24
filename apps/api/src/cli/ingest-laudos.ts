@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
 import { closeDatabase } from "../db/client";
 import { env } from "../config/env";
+import { enrichCatalogPreview } from "../modules/ingestion/catalog-preview-service";
 import { isAiProviderConfigured } from "../modules/ai/provider";
 import {
   createIngestionRun,
@@ -36,6 +37,7 @@ type CliOptions = {
   source: string;
   workers: number;
   limit: number | null;
+  aiPreview: boolean;
 };
 
 function projectRoot() {
@@ -56,11 +58,15 @@ function parseArguments(): CliOptions {
 
   const workers = Math.min(Math.max(Number(readValue("--workers") ?? 2), 1), 4);
   const limitValue = readValue("--limit");
+  if (args.includes("--ai-preview") && (!limitValue || !Number.isInteger(Number(limitValue)) || Number(limitValue) < 1 || Number(limitValue) > 100)) {
+    throw new Error("A prévia IA exige --limit de 1 a 100 para controlar os custos.");
+  }
 
   return {
     source: resolve(source),
     workers,
-    limit: limitValue ? Math.max(Number(limitValue), 1) : null
+    limit: limitValue ? Math.max(Number(limitValue), 1) : null,
+    aiPreview: args.includes("--ai-preview")
   };
 }
 
@@ -469,6 +475,13 @@ async function main() {
         total: pending.length
       })
     );
+    if (options.aiPreview) {
+      for (const document of pending) {
+        const result = await enrichCatalogPreview(document.id);
+        process.stdout.write(`Prévia IA ${document.checksumSha256.slice(0, 10)}: ${result.kind}\n`);
+        if (result.kind === "no_key" || result.kind === "provider_failed") break;
+      }
+    }
     await finishIngestionRun(runId);
     process.stdout.write(`Lote ${runId} finalizado.\n`);
   } finally {

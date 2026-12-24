@@ -167,7 +167,7 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border-muted pt-4 text-sm md:grid-cols-3">
                 {[
                   ["Status", ({ published: "Publicado", draft: "Rascunho", pending_review: "Em revisão", in_review: "Em revisão", approved: "Aprovado", rejected: "Rejeitado", archived: "Arquivado", ingested: "Importado" } as Record<string, string>)[report.status] ?? report.status],
-                  ["Ano", report.documentYear], ["Estado", report.stateCode], ["Região", report.regionCode],
+                  ["Ano", report.documentYear > 0 ? report.documentYear : "Não informado"], ["Estado", report.stateCode], ["Região", report.regionCode],
                   ["Documento", report.documentType], ["Tese", report.thesisType], ["CBO", report.cboCode],
                   ["CNAE", report.cnaeCode], ["Fonte", report.sourceName], ["Publicado em", formatDate(report.publishedAt)],
                   ["Custo desta leitura", `${report.creditCost ?? 1} ${(report.creditCost ?? 1) === 1 ? "crédito" : "créditos"}`]
