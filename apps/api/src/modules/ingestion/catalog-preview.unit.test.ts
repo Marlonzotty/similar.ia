@@ -50,3 +50,59 @@ test("only a current grounded AI selection can contribute to the preview; stored
   const changed = mergeStoredAiPreview(extractCatalogPreview(fictional + "\nchanged"), { catalogPreview: valid });
   assert.equal(changed.aiReviewed, false);
 });
+
+test("extracts marked table cells from the flattened text of a fictional PPP PDF and OCR layer", () => {
+  const text = `--- Página 1 ---
+PPP FICTÍCIO
+3 - CNAE
+4 - Nome empresarial
+10.11-2/01
+Empresa fictícia de teste
+--- Página 2 ---
+13.1 - Período
+13.6 - CBO
+13.7 - Cód. GFIP
+01/2020 - 12/2021
+411005
+01`;
+  const ocr = `--- Página 1 ---
+PPP FICTICIO
+3 -CNAE  4  - Nome  empresarial
+10.11-2/01  Empresa  ficticia de  teste
+--- Página 2 ---
+13.1  - Periodo 13.6  -  CBO 13.7  - Céd.  GFIP
+01/2020  - 12/2021 411005 01`;
+  for (const input of [text, ocr]) {
+    const preview = extractCatalogPreview(input);
+    assert.equal(preview.cboCode, "4110-05");
+    assert.equal(preview.cnaeCode, "10.11-2/01");
+    assert.equal(preview.evidence.cboCode, 2);
+    assert.equal(preview.evidence.cnaeCode, 1);
+    assert.doesNotMatch(JSON.stringify(preview), /Empresa fictícia|Empresa  ficticia/);
+  }
+});
+
+test("accepts explicitly marked principal CNAE and CBO 2002 variants", () => {
+  const preview = extractCatalogPreview("Código CBO (2002): 411005\nCNAE principal: 10.11-2/01");
+  assert.equal(preview.cboCode, "4110-05");
+  assert.equal(preview.cnaeCode, "10.11-2/01");
+});
+
+test("preserves separate period codes without choosing one; rejects collapsed or missing cells", () => {
+  const twoPeriods = extractCatalogPreview(`--- Página 4 ---
+13.1 - Período | 13.2 - Identificação | 13.6 - CBO | 13.7 - Cód. GFIP
+01/2020 - 12/2021 | 12345678901234 | 411005 | 01
+01/2022 - 12/2023 | 12345678901234 | 848505 | 01`);
+  assert.equal(twoPeriods.cboCode, "Não informado");
+  assert.deepEqual(twoPeriods.conflicts, ["cboCode"]);
+  assert.equal(twoPeriods.evidence.cboCode, undefined);
+  const ambiguous = extractCatalogPreview(`3 - CNAE | 4 - Nome empresarial
+| 1234567
+13.1 - Período | 13.2 - Identificação | 13.6 - CBO | 13.7 - Cód. GFIP
+01/2020 - 12/2021 | 411005 | 01`);
+  assert.equal(ambiguous.cboCode, "Não informado");
+  assert.equal(ambiguous.cnaeCode, "Não informado");
+  const pair = extractCatalogPreview("13.6 - CBO | 13.7 - Cód. GFIP\n411005 | 01\n3 - CNAE | 4 - Nome empresarial\n10.11-2/01 | Empresa fictícia");
+  assert.equal(pair.cboCode, "4110-05");
+  assert.equal(pair.cnaeCode, "10.11-2/01");
+});

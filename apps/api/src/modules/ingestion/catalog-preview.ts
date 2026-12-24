@@ -62,6 +62,59 @@ function normalizeCode(value: string, kind: "cbo" | "cnae") {
   return null;
 }
 
+// A flattened PDF/OCR need not place field values beside their labels.
+// Accept only the original PPP field numbers with unambiguous column association.
+const CBO_VALUE = /^(\d{4}[ \t.-]?\d{2})$/u;
+const CNAE_VALUE = /^(\d{2}[. \t]?\d{2}[- \t]?\d[/\- \t]?\d{2})$/u;
+const PERIOD = String.raw`\d{1,2}/(?:\d{1,2}/)?(?:19|20)\d{2}[ \t]*(?:[-–—]|a)[ \t]*\d{1,2}/(?:\d{1,2}/)?(?:19|20)\d{2}`;
+const PERIOD_ONLY = new RegExp(`^${PERIOD}$`, "u");
+
+function extractPppCodes(source: string, add: (kind: "cbo" | "cnae", value: string) => void) {
+  const lines = source.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+
+  // Explicit table separators preserve cell positions even with additional PPP columns.
+  for (let i = 0; i < lines.length; i++) {
+    const header = lines[i]!.split("|").map((cell) => cell.trim());
+    if (header.length < 2) continue;
+    const cboIndex = header.findIndex((cell) => /^13\.6\s*[-–.]?\s*cbo$/u.test(cell));
+    const cnaeIndex = header.findIndex((cell) => /^3\s*[-–.]?\s*cnae$/u.test(cell));
+    const periodIndex = header.findIndex((cell) => /^13\.1\s*[-–.]?\s*periodo$/u.test(cell));
+    const gfipIndex = header.findIndex((cell) => /^13\.7\s*[-–.]?\s*c[oe]d\.?\s*gfip(?:\/esocial)?$/u.test(cell));
+    if (cboIndex < 0 && cnaeIndex < 0) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const row = lines[j]!.split("|").map((cell) => cell.trim());
+      if (row.length !== header.length) break;
+      if (cboIndex >= 0 && ((periodIndex >= 0 && PERIOD_ONLY.test(row[periodIndex]!)) ||
+          (header.length === 2 && gfipIndex >= 0 && /^\d{1,2}$/u.test(row[gfipIndex]!)))) {
+        if (CBO_VALUE.test(row[cboIndex]!)) add("cbo", row[cboIndex]!);
+      }
+      if (cnaeIndex >= 0 && j === i + 1 && CNAE_VALUE.test(row[cnaeIndex]!)) add("cnae", row[cnaeIndex]!);
+    }
+  }
+
+  // For pypdf's ordinary text and OCR layers, use only the exact adjacent
+  // numbered headers and row shapes. Never search arbitrary numbers nearby.
+  const cnaeHeader = /(?:^|\n)3\s*[-–]\s*cnae(?:[ \t]+|\n)4\s*[-–]\s*nome[ \t]+empresarial[ \t]*\n(\d{2}[. \t]?\d{2}[- \t]?\d[/\- \t]?\d{2})(?=[ \t]+[^\d\s]|\s*\n)/gu;
+  for (const match of source.matchAll(cnaeHeader)) add("cnae", match[1]!);
+
+  const cboHeader = /^13\.1\s*[-–]\s*periodo(?:[ \t]+|\n)13\.6\s*[-–]\s*cbo(?:[ \t]+|\n)13\.7\s*[-–]\s*c[oe]d\.?\s*gfip(?:\/esocial)?$/u;
+  const rowPattern = new RegExp(`^(${PERIOD})[ \\t]+(\\d{4}[ \\t.-]?\\d{2})[ \\t]+(\\d{1,2})$`, "u");
+  for (let i = 0; i < lines.length; i++) {
+    const sameLine = cboHeader.test(lines[i]!);
+    const separateLines = cboHeader.test(lines.slice(i, i + 3).join("\n"));
+    if (!sameLine && !separateLines) continue;
+    let j = i + (sameLine ? 1 : 3);
+    while (j < lines.length) {
+      const direct = lines[j]!.match(rowPattern);
+      if (direct) { add("cbo", direct[2]!); j++; continue; }
+      if (PERIOD_ONLY.test(lines[j]!) && CBO_VALUE.test(lines[j + 1] ?? "") && /^\d{1,2}$/u.test(lines[j + 2] ?? "")) {
+        add("cbo", lines[j + 1]!); j += 3; continue;
+      }
+      break;
+    }
+  }
+}
+
 export function extractCatalogPreview(extractedText: string): CatalogPreview {
   const candidates: Record<Field, Candidate[]> = {
     cboCode: [], cnaeCode: [], stateCode: [], documentYear: [], jobTitle: [], thesisType: []
@@ -73,12 +126,13 @@ export function extractCatalogPreview(extractedText: string): CatalogPreview {
   for (const { pageNumber, text } of splitOcrPages(extractedText)) {
     const source = normalized(text);
     // Only explicitly labelled, complete codes; no guessing from an occupation, CPF, CNPJ or file name.
-    for (const match of source.matchAll(/\b(?:cbo|classificacao brasileira de ocupacoes)\s*(?:n[ºo°.]?\s*)?[:=]?\s*(\d{4}[ \t.-]?\d{2})(?![\d./-])/gu)) {
+    for (const match of source.matchAll(/\b(?:cbo(?:[ \t]*\(2002\))?|classificacao brasileira de ocupacoes)[ \t]*(?:n[ºo°.]?[ \t]*)?[:=]?\s*(\d{4}[ \t.-]?\d{2})(?![\d./-])/gu)) {
       add("cboCode", normalizeCode(match[1]!, "cbo"), pageNumber);
     }
-    for (const match of source.matchAll(/\b(?:cnae|classificacao nacional de atividades economicas)\s*(?:n[ºo°.]?\s*)?[:=]?\s*(\d{2}[. \t]?\d{2}[- \t]?\d[/\- \t]?\d{2})(?![\d./-])/gu)) {
+    for (const match of source.matchAll(/\b(?:cnae(?:[ \t]+principal)?|classificacao nacional de atividades economicas)[ \t]*(?:n[ºo°.]?[ \t]*)?[:=]?\s*(\d{2}[. \t]?\d{2}[- \t]?\d[/\- \t]?\d{2})(?![\d./-])/gu)) {
       add("cnaeCode", normalizeCode(match[1]!, "cnae"), pageNumber);
     }
+    extractPppCodes(source, (kind, value) => add(kind === "cbo" ? "cboCode" : "cnaeCode", normalizeCode(value, kind), pageNumber));
     for (const match of source.matchAll(/\b(?:uf|estado)\s*[:=]\s*([a-z]{2})\b/gu)) {
       const state = match[1]!.toUpperCase();
       add("stateCode", STATES.includes(state) ? state : null, pageNumber);

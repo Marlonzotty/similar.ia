@@ -13,7 +13,7 @@ test("imported OCR preview, admin-only AI enrichment and full report credit boun
   const commercialId = `preview-test-${id}`;
   const originalKey = env.AI_PROVIDER_API_KEY;
   const originalFetch = globalThis.fetch;
-  const text = "--- Página 1 ---\nSegredo fictício da consulente Maria Teste CPF 000.111.222-33\nData de emissão: 18/06/2020\nUF: MG\n--- Página 2 ---\nCBO: 123456\nCNAE: 10.11-2/01\nRuído e calor foram avaliados.";
+  const text = "--- Página 1 ---\nSegredo fictício da consulente Maria Teste CPF 000.111.222-33\nData de emissão: 18/06/2020\nUF: MG\n3 - CNAE  4 - Nome empresarial\n10.11-2/01 Empresa de teste\n--- Página 2 ---\n13.1 - Periodo 13.6 - CBO 13.7 - Cód. GFIP\n01/2020 - 12/2021 123456 01\nRuído e calor foram avaliados.";
   let calls = 0;
   let invalid = true;
   try {
@@ -40,7 +40,8 @@ test("imported OCR preview, admin-only AI enrichment and full report credit boun
     assert.equal(before.json().items[0].metadata.cnaeCode, "10.11-2/01");
     assert.equal(before.json().items[0].metadata.documentYear, 2020);
     assert.equal(before.json().items[0].metadata.preview.evidence.cboCode, 2);
-    assert.doesNotMatch(before.body, /Maria Teste|CPF|Segredo fictício|sourceHash/);
+    assert.equal(before.json().items[0].metadata.preview.evidence.cnaeCode, 1);
+    assert.doesNotMatch(before.body, /Maria Teste|CPF|Segredo fictício|Empresa de teste|sourceHash/);
     assert.equal(await getCreditBalance("seed-client"), beforeBalance);
 
     const aiUrl = `/api/v1/admin/raw-reports/${id}/enrich-preview`;
