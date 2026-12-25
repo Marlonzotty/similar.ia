@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "../../components/layout/app-shell";
-import { generateReelHooks, generateReelCaption, type ReelBrief } from "../../lib/api-client";
+import { generateReelHooks, generateReelCaption, type ReelBrief, type ReelGoal } from "../../lib/api-client";
 import { getStoredSessionUser, getStoredSessionToken } from "../../lib/auth";
 import { drawReelFrame, exportLocalReel, exportPhotoReel, reelRemaining, reelWindow, seekReel, REEL_HEIGHT, REEL_MAX_BYTES, REEL_TTL_MS, REEL_WIDTH, type ReelStyle, type TextPosition, type ReelFont } from "./reel-render";
 
@@ -12,12 +12,18 @@ const secondary = "min-h-11 rounded-md border border-border-muted bg-white px-3 
 const primary = "min-h-11 rounded-md bg-bordeaux px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 type MediaState = { name: string; duration: number; kind: "video" | "photo" };
 type Output = { url: string; filename: string; mp4: boolean };
+const goals: Record<ReelGoal, string> = {
+  educate: "Explicar um assunto",
+  clarify: "Responder uma dúvida",
+  practical: "Dar orientações gerais",
+  myths: "Esclarecer mitos"
+};
 
 export function ReelScreen() {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const profileKey = useRef("");
   const [step, setStep] = useState(1);
-  const [brief, setBrief] = useState<ReelBrief>({ niche: "Advocacia", topic: "", language: "pt-BR", format: "hook_caption" });
+  const [brief, setBrief] = useState<ReelBrief>({ niche: "Advocacia", topic: "", audience: "", context: "", goal: "educate", language: "pt-BR", format: "hook_caption" });
   const [handle, setHandle] = useState("");
   const [hooks, setHooks] = useState<string[]>([]);
   const [chosenHook, setChosenHook] = useState("");
@@ -109,9 +115,19 @@ export function ReelScreen() {
   function saveProfile() {
     if (profileKey.current) try { localStorage.setItem(profileKey.current,JSON.stringify({handle,niche:brief.niche,language:brief.language,format:brief.format})); } catch { /* optional */ }
   }
+  function updateBrief(patch: Partial<ReelBrief>) {
+    if (!Object.entries(patch).some(([key, value]) => brief[key as keyof ReelBrief] !== value)) return;
+    const hadContent = Boolean(chosenHook || hooks.length || caption || output);
+    setBrief(current => ({ ...current, ...patch }));
+    if (hadContent) {
+      setHooks([]); setChosenHook(""); setText(""); setCaption("");
+      invalidateOutput();
+      setMessage("Contexto alterado. Gere ou escreva um novo gancho para continuar.");
+    }
+  }
   async function suggestHooks() {
     if(aiBusy || brief.niche.trim().length<2 || brief.topic.trim().length<2)return;
-    saveProfile(); setAiBusy(true); setError(""); setHooks([]); setChosenHook(""); setText(""); setCaption("");
+    saveProfile(); invalidateOutput(); setAiBusy(true); setError(""); setMessage(""); setHooks([]); setChosenHook(""); setText(""); setCaption("");
     setStep(2);
     try { const result = await generateReelHooks(brief,getStoredSessionToken()); setHooks(result.hooks); }
     catch(error){setError(error instanceof Error?error.message:"Não foi possível gerar ganchos. Escreva um manualmente.");}
@@ -131,7 +147,7 @@ export function ReelScreen() {
     finally {setAiBusy(false);}
   }
   function manualStart() {
-    saveProfile(); setStep(2);setError("");
+    saveProfile(); setStep(2);setError("");setMessage("");
   }
   function goTo(next:number) {
     if(busy||previewing||aiBusy)return;
@@ -235,7 +251,7 @@ export function ReelScreen() {
     catch { setError("Selecione e copie a legenda manualmente."); }
   }
 
-  const title=["Perfil","Gancho","Vídeo ou foto","Legenda","Baixar"];
+  const title=["Contexto","Gancho","Vídeo ou foto","Legenda","Baixar"];
   const panel="rounded-lg border border-border-muted bg-white p-4 sm:p-5";
   return (
     <AppShell title="Estúdio de Reels" description="Crie conteúdos educativos para as redes sociais do seu escritório.">
@@ -251,21 +267,36 @@ export function ReelScreen() {
         )}</nav>
         <div className="mt-5 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
           <div className="min-w-0 space-y-4">
+            {step>=2 && <details className="rounded-md border border-border-muted bg-white px-4 py-3 text-sm">
+              <summary className="cursor-pointer break-words font-semibold text-bordeaux">Contexto usado: {brief.topic.trim() || "Pauta manual"}</summary>
+              <dl className="mt-3 space-y-2 break-words text-ink-charcoal">
+                <div><dt className="font-semibold">Especialidade</dt><dd>{brief.niche}</dd></div>
+                {brief.audience?.trim() && <div><dt className="font-semibold">Público</dt><dd>{brief.audience}</dd></div>}
+                <div><dt className="font-semibold">Objetivo</dt><dd>{goals[brief.goal ?? "educate"]}</dd></div>
+                {brief.context?.trim() && <div><dt className="font-semibold">Recorte da pauta</dt><dd className="whitespace-pre-wrap">{brief.context}</dd></div>}
+              </dl>
+              <button className={secondary+" mt-3"} type="button" disabled={busy||previewing||aiBusy} onClick={()=>goTo(1)}>Editar contexto</button>
+            </details>}
             {step===1 && <section className={panel}>
-              <h2 className="font-serif text-xl text-bordeaux">Seu perfil editorial</h2>
-              <p className="mt-2 text-sm">Preencha uma vez suas preferências neste dispositivo. Informe apenas um tema educativo, sem dados de clientes.</p>
+              <h2 className="font-serif text-xl text-bordeaux">Contexto da publicação</h2>
+              <p className="mt-2 text-sm">Conte o que você quer comunicar. A IA usa este mesmo briefing para criar os ganchos, a legenda e os tópicos na tela.</p>
               <label className="mt-3 grid gap-1 text-sm font-medium">Seu @ (opcional)<input className={fieldClass} maxLength={80} value={handle} onChange={e=>setHandle(e.target.value)} placeholder="@seuescritorio"/></label>
-              <label className="mt-3 grid gap-1 text-sm font-medium">Especialidade ou nicho<input className={fieldClass} maxLength={120} value={brief.niche} onChange={e=>setBrief({...brief,niche:e.target.value})} placeholder="Ex.: Direito previdenciário"/></label>
-              <label className="mt-3 grid gap-1 text-sm font-medium">Tema da pauta<input className={fieldClass} maxLength={200} value={brief.topic} onChange={e=>setBrief({...brief,topic:e.target.value})} placeholder="Ex.: Organização de documentos para aposentadoria"/></label>
-              <label className="mt-3 grid gap-1 text-sm font-medium">Idioma<select className={fieldClass} aria-label="Idioma" value={brief.language} onChange={e=>setBrief({...brief,language:e.target.value as ReelBrief["language"]})}><option value="pt-BR">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></label>
+              <label className="mt-3 grid gap-1 text-sm font-medium">Especialidade ou nicho<input className={fieldClass} maxLength={120} value={brief.niche} onChange={e=>updateBrief({niche:e.target.value})} placeholder="Ex.: Direito previdenciário"/></label>
+              <label className="mt-3 grid gap-1 text-sm font-medium">Tema da pauta<input className={fieldClass} maxLength={200} value={brief.topic} onChange={e=>updateBrief({topic:e.target.value})} placeholder="Ex.: Organização de documentos para aposentadoria"/></label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 text-sm font-medium">Público-alvo (opcional)<input className={fieldClass} maxLength={120} value={brief.audience ?? ""} onChange={e=>updateBrief({audience:e.target.value})} placeholder="Ex.: trabalhadores próximos da aposentadoria"/></label>
+                <label className="grid gap-1 text-sm font-medium">Objetivo<select className={fieldClass} value={brief.goal ?? "educate"} onChange={e=>updateBrief({goal:e.target.value as ReelGoal})}>{Object.entries(goals).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+              </div>
+              <label className="mt-3 grid gap-1 text-sm font-medium">Contexto e pontos da pauta (opcional)<textarea className={fieldClass} rows={4} maxLength={700} value={brief.context ?? ""} onChange={e=>updateBrief({context:e.target.value})} placeholder="Ex.: explicar o que reunir antes da consulta, com foco no CNIS, carteira de trabalho e PPP. Evitar prometer benefícios."/><span className="text-xs font-normal text-ink-charcoal/75">Inclua o recorte, dúvidas ou fatos públicos que você quer abordar. Não insira nomes, dados pessoais, laudos ou processos de clientes. A IA não realiza pesquisa jurídica na internet.</span></label>
+              <label className="mt-3 grid gap-1 text-sm font-medium">Idioma<select className={fieldClass} aria-label="Idioma" value={brief.language} onChange={e=>updateBrief({language:e.target.value as ReelBrief["language"]})}><option value="pt-BR">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></label>
               <fieldset className="mt-4"><legend className="text-sm font-semibold">Formato</legend><div className="mt-2 grid grid-cols-2 gap-2">
-                {([["hook_caption","Gancho + legenda","Texto curto na tela, explicação na legenda."],["list","Lista na tela","Gancho e tópicos no vídeo."]] as const).map(([value,label,desc])=><button key={value} type="button" className={`${secondary} text-left aria-pressed:border-bordeaux aria-pressed:bg-surface-warm`} aria-pressed={brief.format===value} onClick={()=>setBrief({...brief,format:value})}>{label}<span className="mt-1 block text-xs font-normal text-ink-charcoal/75">{desc}</span></button>)}
+                {([["hook_caption","Gancho + legenda","Texto curto na tela, explicação na legenda."],["list","Lista na tela","Gancho e tópicos no vídeo."]] as const).map(([value,label,desc])=><button key={value} type="button" className={`${secondary} text-left aria-pressed:border-bordeaux aria-pressed:bg-surface-warm`} aria-pressed={brief.format===value} onClick={()=>updateBrief({format:value})}>{label}<span className="mt-1 block text-xs font-normal text-ink-charcoal/75">{desc}</span></button>)}
               </div></fieldset>
               <div className="mt-5 flex flex-wrap gap-2"><button type="button" className={primary} disabled={brief.niche.trim().length<2||brief.topic.trim().length<2||aiBusy} onClick={()=>void suggestHooks()}>Ver meus ganchos</button><button type="button" className={secondary} onClick={manualStart}>Escrever manualmente</button></div>
             </section>}
             {step===2 && <section className={panel}>
               <h2 className="font-serif text-xl text-bordeaux">Escolha o gancho</h2>
-              <p className="mt-2 text-sm">A IA sugere opções para a pauta. Você pode escolher e editar.</p>
+              <p className="mt-2 text-sm">Os ganchos seguem o contexto informado. Escolha o ângulo ou edite com suas próprias palavras.</p>
               {aiBusy ? <p role="status" className="mt-3 text-sm">Gerando ganchos…</p> : <div className="mt-3 grid gap-2">{hooks.map(hook=><button type="button" className={`${secondary} text-left [overflow-wrap:anywhere] aria-pressed:border-bordeaux aria-pressed:bg-surface-warm`} key={hook} aria-pressed={hook===chosenHook} onClick={()=>chooseHook(hook)}>{hook}</button>)}</div>}
               <label className="mt-3 grid gap-1 text-sm font-medium">Gancho escolhido<textarea className={fieldClass} maxLength={150} rows={3} value={chosenHook} disabled={aiBusy} onChange={e=>chooseHook(e.target.value)} placeholder="Digite ou selecione um gancho"/></label>
               <div className="mt-4 flex flex-wrap gap-2"><button className={primary} type="button" disabled={!chosenHook.trim()||aiBusy} onClick={()=>goTo(3)}>Continuar para vídeo ou foto</button><button type="button" className={secondary} disabled={aiBusy||brief.topic.trim().length<2} onClick={()=>void suggestHooks()}>Gerar novas opções</button></div>
@@ -285,7 +316,7 @@ export function ReelScreen() {
             </section>}
             {step===4 && <section className={panel}>
               <h2 className="font-serif text-xl text-bordeaux">Legenda da publicação</h2>
-              <p className="mt-2 text-sm">Revise o texto e confira as informações antes de publicar.</p>
+              <p className="mt-2 text-sm">A legenda desenvolve o gancho escolhido com o mesmo contexto. Revise fatos e informações antes de publicar.</p>
               {aiBusy && <p role="status" className="mt-2 text-sm">Escrevendo a legenda…</p>}
               <label className="mt-3 grid gap-1 text-sm font-medium">Legenda<textarea className={fieldClass} rows={7} maxLength={5000} value={caption} disabled={aiBusy} onChange={e=>setCaption(e.target.value)}/></label>
               <div className="mt-4 flex flex-wrap gap-2"><button type="button" className={secondary} disabled={aiBusy||!caption.trim()} onClick={()=>void copyCaption()}>Copiar legenda</button><button type="button" className={secondary} disabled={aiBusy||!chosenHook.trim()||brief.topic.trim().length<2} onClick={()=>void suggestCaption()}>Gerar novamente</button><button type="button" className={primary} disabled={aiBusy||!media} onClick={()=>goTo(5)}>Preparar vídeo</button></div>
