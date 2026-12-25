@@ -523,3 +523,22 @@ export function generateReelHooks(brief: ReelBrief, token: string | null) {
 export function generateReelCaption(brief: ReelBrief & { hook: string }, token: string | null) {
   return request<{ caption: string; items: string[] }>("/api/v1/crm/reels/caption", { method: "POST", body: brief, token });
 }
+
+export type CreditTransaction = {
+  id: string; kind: string; amount: number; balanceBefore: number; balanceAfter: number;
+  description: string | null; grantedBy: string | null; createdAt: string;
+};
+export type CreditAccount = {
+  id: string; name: string; email: string; status: "active" | "suspended";
+  emailVerified: boolean; emailVerifiedAt: string | null; balance: number; history: CreditTransaction[];
+};
+export type AdminCreditGrant = {
+  accountId: string; email: string; amount: number; expectedBalance: number;
+  operationId: string; reason: string;
+};
+export function lookupAdminCreditAccount(token: string, email: string) {
+  return request<{ account: CreditAccount; verificationRequired: boolean }>("/api/v1/admin/credits/lookup", { method: "POST", token, body: { email } });
+}
+export function grantAdminCredits(token: string, input: AdminCreditGrant) {
+  return request<{ balance: number; transaction: CreditTransaction; replayed: boolean }>("/api/v1/admin/credits/grant", { method: "POST", token, body: input });
+}

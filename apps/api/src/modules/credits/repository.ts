@@ -105,3 +105,106 @@ export async function hasPurchasedLaudAccess(userId: string, laudId: string) {
   );
   return Boolean(result.rowCount);
 }
+
+type CreditAccountRow = {
+  id: string; name: string; email: string; status: "active" | "suspended";
+  email_verified: boolean; email_verified_at: Date | null; balance: number;
+};
+type CreditLedgerRow = {
+  id: string; user_id: string; kind: string; amount: number; balance_before: number;
+  balance_after: number; description: string | null; created_at: Date;
+};
+
+function grantDescription(actorId: string, reason: string) {
+  return JSON.stringify({ source: "admin_credit_panel", actorId, reason });
+}
+
+function ledgerEntry(row: CreditLedgerRow) {
+  let description = row.description;
+  let grantedBy: string | null = null;
+  if (row.kind === "grant" && description) {
+    try {
+      const data = JSON.parse(description);
+      if (data?.source === "admin_credit_panel" && typeof data.actorId === "string" && typeof data.reason === "string") {
+        description = data.reason;
+        grantedBy = data.actorId;
+      }
+    } catch { /* Existing plain-text descriptions remain unchanged. */ }
+  }
+  return {
+    id: row.id, kind: row.kind, amount: Number(row.amount), balanceBefore: Number(row.balance_before),
+    balanceAfter: Number(row.balance_after), description, grantedBy, createdAt: row.created_at
+  };
+}
+
+export async function lookupCreditAccount(email: string) {
+  const result = await queryDatabase<CreditAccountRow>(
+    `SELECT u.id, u.name, u.email, u.status, u.email_verified, u.email_verified_at,
+            COALESCE(w.balance, 0) AS balance
+     FROM app_users u LEFT JOIN credit_wallets w ON w.user_id = u.id::text
+     WHERE u.email = $1`, [email.trim().toLowerCase()]
+  );
+  const account = result.rows[0];
+  if (!account) return null;
+  const history = await queryDatabase<CreditLedgerRow>(
+    `SELECT id, user_id, kind, amount, balance_before, balance_after, description, created_at
+     FROM credit_transactions WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 30`, [account.id]
+  );
+  return {
+    id: account.id, name: account.name, email: account.email, status: account.status,
+    emailVerified: account.email_verified, emailVerifiedAt: account.email_verified_at,
+    balance: Number(account.balance), history: history.rows.map(ledgerEntry)
+  };
+}
+
+export class CreditGrantError extends Error {
+  constructor(message: string, readonly statusCode: number) { super(message); }
+}
+
+export async function grantAccountCredits(input: {
+  accountId: string; email: string; amount: number; expectedBalance: number;
+  operationId: string; reason: string; actorId: string; requireVerified: boolean;
+}) {
+  const description = grantDescription(input.actorId, input.reason);
+  return withTransaction(async (client) => {
+    // Lock the registered account and wallet, not any caller-supplied unverified identity.
+    const account = await client.query<{ id: string; status: string; email_verified: boolean }>(
+      "SELECT id, status, email_verified FROM app_users WHERE id = $1 AND email = $2 FOR UPDATE",
+      [input.accountId, input.email.trim().toLowerCase()]
+    );
+    const user = account.rows[0];
+    if (!user) throw new CreditGrantError("Conta não encontrada. Pesquise novamente.", 404);
+    await client.query("INSERT INTO credit_wallets (user_id, balance) VALUES ($1, 0) ON CONFLICT (user_id) DO NOTHING", [user.id]);
+    const wallet = await client.query<{ balance: number }>("SELECT balance FROM credit_wallets WHERE user_id = $1 FOR UPDATE", [user.id]);
+    const before = Number(wallet.rows[0]!.balance);
+    // The existing primary key is our operation ID. Replaying an acknowledged or timed-out request
+    // returns the original receipt; it never adds more credits.
+    const previous = await client.query<CreditLedgerRow>(
+      "SELECT id, user_id, kind, amount, balance_before, balance_after, description, created_at FROM credit_transactions WHERE id = $1",
+      [input.operationId]
+    );
+    if (previous.rows[0]) {
+      const entry = previous.rows[0];
+      if (entry.user_id !== user.id || entry.kind !== "grant" || entry.amount !== input.amount ||
+          entry.description !== description || entry.balance_before !== input.expectedBalance) {
+        throw new CreditGrantError("Identificador de operação já utilizado.", 409);
+      }
+      return { balance: before, transaction: ledgerEntry(entry), replayed: true };
+    }
+    if (user.status !== "active") throw new CreditGrantError("Conta suspensa: não é possível conceder créditos.", 409);
+    if (input.requireVerified && !user.email_verified) throw new CreditGrantError("Confirme o e-mail da conta antes de conceder créditos.", 409);
+    if (before !== input.expectedBalance) throw new CreditGrantError("O saldo mudou. Pesquise novamente antes de confirmar.", 409);
+    const after = before + input.amount;
+    if (after > 2147483647) throw new CreditGrantError("Saldo excede o limite permitido.", 409);
+    const insertion = await client.query<CreditLedgerRow>(
+      `INSERT INTO credit_transactions (id, user_id, kind, amount, balance_before, balance_after, description)
+       VALUES ($1, $2, 'grant', $3, $4, $5, $6)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id, user_id, kind, amount, balance_before, balance_after, description, created_at`,
+      [input.operationId, user.id, input.amount, before, after, description]
+    );
+    if (!insertion.rows[0]) throw new CreditGrantError("Identificador de operação já utilizado.", 409);
+    await client.query("UPDATE credit_wallets SET balance = $2, updated_at = NOW() WHERE user_id = $1", [user.id, after]);
+    return { balance: after, transaction: ledgerEntry(insertion.rows[0]), replayed: false };
+  });
+}
