@@ -17,6 +17,8 @@ import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindo
 import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
 import { SocialPlanner } from "./social-planner";
 import { PromptLibrary } from "./prompt-library";
+import { OfficePlaybook } from "./office-playbook";
+import type { CrmPlaybookStage } from "@similiaria/domain";
 import { AppShell } from "../../components/layout/app-shell";
 import { StatePanel } from "../../components/ui/states";
 import { getStoredSessionToken } from "../../lib/auth";
@@ -302,12 +304,14 @@ export function CrmScreen() {
   const [leadQuery, setLeadQuery] = useState("");
   const [today, setToday] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
+  const [playbookFocus, setPlaybookFocus] = useState<CrmPlaybookStage | null>(null);
   const messageField = useRef<HTMLTextAreaElement>(null);
   const leadView = activeSection.section === "leads";
   const clientView = activeSection.section === "clients";
   const processView = activeSection.section === "processes";
   const messageView = activeSection.section === "message-templates";
   const promptView = activeSection.section === "prompts";
+  const playbookView = activeSection.section === "playbook";
   const documentView = activeSection.section === "documents";
   const linkedView = processView || documentView;
 
@@ -452,6 +456,7 @@ export function CrmScreen() {
       if (editingId) await updateCrmItem(activeSection.section, editingId, body, token);
       else await createCrmItem(activeSection.section, body, token);
       setFeedback(editingId ? "Alterações salvas." : "Registro criado com sucesso.");
+      if (playbookView && typeof body.stage === "string") setPlaybookFocus(body.stage as CrmPlaybookStage);
       if (leadView) { setLeadStage("all"); setLeadQueueFilter("all"); setLeadQuery(""); }
       if (clientView) { setClientFilter("all"); setClientQuery(""); }
       setEditingId(null);
@@ -475,6 +480,7 @@ export function CrmScreen() {
       setLoading(true);
     }
     setActiveSection(next);
+    if (section !== "playbook") setPlaybookFocus(null);
     setSelectedClient(null);
     setClientOverview(null);
     setOverviewError("");
@@ -571,7 +577,7 @@ export function CrmScreen() {
         </div>
         {canWrite && !formOpen && activeSection.section !== "social-posts" && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-bordeaux px-4 text-sm font-semibold text-white"
           disabled={saving || fileBusy} onClick={() => { openSection(activeSection.section); setFormOpen(true); }}>
-          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : clientView ? "Novo cliente" : promptView ? "Novo modelo" : "Novo registro"}
+          <PlusIcon aria-hidden="true" size={18} /> {leadView ? "Novo lead" : clientView ? "Novo cliente" : promptView || playbookView ? "Novo modelo" : "Novo registro"}
         </button>}
       </div>
 
@@ -823,6 +829,8 @@ export function CrmScreen() {
             onEdit={editItem} onDraft={(values) => handoff("social-posts", values)} />
         ) : promptView ? (
           <PromptLibrary items={items} disabled={saving || fileBusy || formOpen} onEdit={editItem} onDraft={(values) => handoff("prompts", values)} />
+        ) : playbookView ? (
+          <OfficePlaybook key={playbookFocus ?? "default"} items={items} disabled={saving || fileBusy || formOpen} initialStage={playbookFocus} onStageChange={setPlaybookFocus} onEdit={editItem} onDraft={(values) => handoff("playbook", values)} onNavigate={openSection} />
         ) : visibleItems.length === 0 ? (
           <p className="p-5 text-sm text-ink-charcoal/70">
             {clientView && (clientFilter !== "all" || clientQuery.trim()) ? "Nenhum cliente corresponde aos filtros." : leadView && (leadStage !== "all" || leadQueueFilter !== "all" || leadQuery.trim()) ? "Nenhum lead corresponde aos filtros." : processView && deadlineFilter !== "all" ? "Nenhum processo neste filtro de prazo." : "Nenhum registro nesta seção."}
@@ -909,7 +917,7 @@ export function CrmScreen() {
                           <button type="button" className={rowActionClass} onClick={() => handoff("processes", { clientId: item.id, clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar processo</button>
                           <button type="button" className={rowActionClass} onClick={() => handoff("documents", { clientId: item.id, clientName: String(item.name) })}><ArrowRightIcon aria-hidden="true" size={17} />Preparar documento</button>
                         </>}
-                        {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className={rowActionClass} onClick={() => handoff("playbook")}><ArrowRightIcon aria-hidden="true" size={17} />Consultar pós-venda no playbook</button>}
+                        {activeSection.section === "processes" && item.status === "concluido" && <button type="button" className={rowActionClass} onClick={() => { openSection("playbook"); setPlaybookFocus("pos_venda"); }}><ArrowRightIcon aria-hidden="true" size={17} />Consultar pós-venda no playbook</button>}
                       </div>
                     </td>
                   )}
