@@ -1,0 +1,8 @@
+# Administração de créditos
+
+- Em **Administração → Créditos** (rota `/admin/credits`), informe o e-mail exato da conta, confira a identidade, status, verificação de e-mail e saldo. Não há listagem/enumeração de usuários nem busca parcial.
+- Informe uma quantidade inteira positiva e um motivo, revise o saldo antes/depois e confirme explicitamente. A operação incrementa o saldo, não o substitui. O identificador único é criado antes do envio e a transação e a carteira são persistidas atomicamente; repetir a mesma operação retorna o recibo original, sem nova concessão. Se o saldo mudou, a confirmação precisa ser revista.
+- Exibe as últimas 30 transações, incluindo o motivo; a concessão pelo painel mantém também o ID do administrador na descrição estruturada da transação. As descrições legadas permanecem legíveis. Não há migração adicional nem alterações nas regras de consumo. O endpoint anterior por ID permanece compatível; use o novo painel para evitar concessões duplicadas.
+- Somente a permissão de administrador concedida no servidor autoriza consulta e concessão. Contas suspensas ficam bloqueadas. Se a confirmação obrigatória de e-mail estiver habilitada no ambiente, contas não verificadas também ficam bloqueadas; caso contrário, o painel exibe o aviso. Não alteramos a configuração de SMTP, cadastro, envio ou confirmação de e-mail.
+- Em caso de resposta de rede incerta, use o botão de repetir/verificar a mesma operação. Caso a página tenha sido fechada, consulte o saldo e o histórico antes de criar uma nova operação. O painel não concede automaticamente nenhum crédito.
+- Testes com PostgreSQL descartável: `npm run db:migrate -w apps/api` e `npm run test:admin-credits -w apps/api` (NODE_ENV=test). Nunca execute contra produção.

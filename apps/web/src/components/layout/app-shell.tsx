@@ -73,6 +73,8 @@ export function AppShell({ title, description, creditsRemaining, children }: App
     navItems.push({ href: "/admin/reports", label: "Fila editorial" }, { href: "/admin/raw-reports", label: "Importados" }, { href: "/admin/reports/new", label: "Novo laudo" });
   }
 
+  if (userRole === "admin") navItems.push({ href: "/admin/credits", label: "Créditos" });
+
   return (
     <div className="min-h-screen bg-surface-cream text-ink-charcoal">
       <a className="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>

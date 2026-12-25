@@ -10,6 +10,7 @@
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/crm/reels-ai.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts",
     "test:integration": "tsx --test src/modules/auth/auth.integration.test.ts src/modules/auth/auth.security.integration.test.ts src/modules/crm/crm.integration.test.ts src/modules/crm/social.integration.test.ts",
+    "test:admin-credits": "node --import tsx --test src/modules/credits/admin-credit.integration.test.ts",
     "test:crm-schema": "node --import tsx --test src/modules/crm/deadline-schema.e2e.test.ts",
     "test:catalog-preview": "node --import tsx --test src/modules/ingestion/catalog-preview.e2e.test.ts",
     "test:editorial": "node --import tsx --test src/editorial-persistence.e2e.test.ts",
