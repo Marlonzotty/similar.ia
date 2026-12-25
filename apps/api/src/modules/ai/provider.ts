@@ -150,3 +150,25 @@ export async function createEditorialJsonResponse(instructions: string, prompt: 
   if (!text) throw new Error("Empty editorial response");
   return JSON.parse(text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, ""));
 }
+
+// Catalogue classification receives only coarse OCR-derived, allowlisted topics and page numbers.
+// No original file, process text, names, job identifiers or free-form model text are passed through.
+export async function createCatalogThemeResponse(candidates: Array<{ id: string; page: number | null }>) {
+  if (env.AI_PROVIDER_FORCE_FAILURE) throw new Error("AI provider failure simulated");
+  const payload = await requestOpenAI<ResponsesApiPayload>("/responses", {
+    model: env.AI_PROVIDER_MODEL,
+    ...(env.AI_PROVIDER_MODEL === "gpt-6-luna" ? { reasoning: { effort: "none" } } : {}),
+    store: false,
+    input: [
+      {
+        role: "developer",
+        content: "Classifique uma prévia de laudo ocupacional. Receberá unicamente temas encontrados pelo OCR, com a página da primeira menção. Se houver evidência insuficiente para destacar um tema representativo, retorne null. Não deduza exposição, códigos ou conclusão. Retorne somente JSON {\"principalTheme\": ID de um tema fornecido ou null}."
+      },
+      { role: "user", content: JSON.stringify(candidates) }
+    ],
+    max_output_tokens: 160
+  });
+  const output = extractOutputText(payload);
+  if (!output) throw new Error("Empty catalogue classification");
+  return JSON.parse(output.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "")) as unknown;
+}

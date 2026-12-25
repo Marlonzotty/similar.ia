@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { env } from "../../config/env";
-import { createLegalAnalysisResponse } from "./provider";
+import { createLegalAnalysisResponse, createCatalogThemeResponse } from "./provider";
 
 const originalFetch = globalThis.fetch;
 const originalApiKey = env.AI_PROVIDER_API_KEY;
@@ -52,4 +52,16 @@ test("responses provider sends the PDF without storing the response", async () =
   const userContent = input[1]?.content as Array<{ type: string; file_data?: string }>;
   assert.equal(userContent[0]?.type, "input_file");
   assert.match(userContent[0]?.file_data ?? "", /^data:application\/pdf;base64,/u);
+});
+
+test("catalogue classifier transmits only allowlisted candidates, caps tokens and disables storage", async () => {
+  env.AI_PROVIDER_API_KEY = "test-key";
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.store, false);
+    assert.equal(body.max_output_tokens, 160);
+    assert.deepEqual(JSON.parse(body.input[1].content), [{ id: "noise", page: 2 }]);
+    return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: '{"principalTheme":"noise"}' }] }] }));
+  };
+  assert.deepEqual(await createCatalogThemeResponse([{ id: "noise", page: 2 }]), { principalTheme: "noise" });
 });

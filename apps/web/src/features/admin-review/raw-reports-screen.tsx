@@ -6,6 +6,7 @@ import { MetricValue, StatePanel } from "../../components/ui/states";
 import {
   approveRawReport,
   downloadRawReportPdf,
+  enrichRawReportPreview,
   getIngestionStatus,
   linkRawReportToCommercialReport,
   listRawReports,
@@ -26,6 +27,7 @@ export function RawReportsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [metricsError, setMetricsError] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [previewMessages, setPreviewMessages] = useState<Record<string, string>>({});
   const [actionId, setActionId] = useState<string | null>(null);
   const pageSize = 20;
   const storedUser = useSessionUser();
@@ -78,6 +80,20 @@ export function RawReportsScreen() {
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     } catch {
       setDownloadError("Não foi possível baixar o PDF. Tente novamente.");
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function enrichPreview(item: RawReportItem) {
+    if (!isAdmin || actionId !== null) return;
+    if (!window.confirm("Revisar a prévia deste laudo com IA? Somente categorias encontradas no OCR serão enviadas ao provedor. A revisão pode consumir tokens; não altera aprovação nem créditos.")) return;
+    setActionId(item.id);
+    try {
+      const result = await enrichRawReportPreview(item.id, getStoredSessionToken());
+      setPreviewMessages((current) => ({ ...current, [item.id]: result.message }));
+    } catch (actionError) {
+      setPreviewMessages((current) => ({ ...current, [item.id]: actionError instanceof Error ? actionError.message : "Não foi possível revisar a prévia." }));
     } finally {
       setActionId(null);
     }
@@ -185,6 +201,7 @@ export function RawReportsScreen() {
                     {item.approvalStatus === "approved" ? (item.commercialReportId ? "Ingestão aprovada, com registro vinculado" : "Ingestão aprovada, aguardando registro comercial") : "Aguardando aprovação do Admin"}
                   </span>
                   <p className="mt-3 text-xs text-ink-charcoal/65">{item.commercialReportId ? `Registro comercial: ${item.commercialReportId}` : "Sem registro comercial vinculado"}</p>
+                  {previewMessages[item.id] && <p role="status" className="mt-2 text-sm text-bordeaux">{previewMessages[item.id]}</p>}
                   <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-ink-charcoal/75">{item.snippet}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2 lg:justify-end">
@@ -196,6 +213,12 @@ export function RawReportsScreen() {
                   >
                     Baixar PDF
                   </button>
+                  {isAdmin && <button
+                    className="rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:opacity-50"
+                    disabled={actionId !== null}
+                    onClick={() => void enrichPreview(item)}
+                    type="button"
+                  >Revisar prévia com IA</button>}
                   {isAdmin && item.approvalStatus !== "approved" ? (
                     <button
                       className="rounded-md bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"

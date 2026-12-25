@@ -8,14 +8,16 @@
     "start": "tsx src/server.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/crm/reels-ai.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts",
+    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/crm/reels-ai.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts",
     "test:integration": "tsx --test src/modules/auth/auth.integration.test.ts src/modules/auth/auth.security.integration.test.ts src/modules/crm/crm.integration.test.ts src/modules/crm/social.integration.test.ts",
     "test:crm-schema": "node --import tsx --test src/modules/crm/deadline-schema.e2e.test.ts",
+    "test:catalog-preview": "node --import tsx --test src/modules/ingestion/catalog-preview.e2e.test.ts",
     "test:editorial": "node --import tsx --test src/editorial-persistence.e2e.test.ts",
     "test:e2e": "tsx --test src/report-flow.e2e.test.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "ingest:laudos": "tsx src/cli/ingest-laudos.ts",
     "ingest:status": "tsx src/cli/ingestion-status.ts",
+    "enrich:laudo-previews": "tsx src/cli/enrich-laudo-previews.ts",
     "upload:laudos-storage": "tsx src/cli/upload-laudos-storage.ts"
     ,"approve:importados": "tsx src/cli/approve-imported-laudos.ts"
   },

@@ -37,6 +37,26 @@ export type ReportActor = {
   role: RoleCode;
 };
 
+// A free preview contains only an allowlisted projection of OCR findings; no raw text.
+export type CatalogPreview = {
+  version: 1;
+  sourceHash: string;
+  cboCode: string;
+  cnaeCode: string;
+  stateCode: string;
+  regionCode: string;
+  documentYear: number;
+  jobTitle: string;
+  thesisType: string;
+  themes: Array<{ id: string; label: string; page: number | null }>;
+  evidence: Partial<Record<"cboCode" | "cnaeCode" | "stateCode" | "documentYear" | "jobTitle" | "thesisType", number | null>>;
+  conflicts: string[];
+  aiTheme: string | null;
+  aiReviewed: boolean;
+};
+
+export type PublicCatalogPreview = Pick<CatalogPreview, "jobTitle" | "themes" | "evidence" | "conflicts" | "aiReviewed">;
+
 export type Report = {
   id: string;
   title: string;
@@ -65,6 +85,7 @@ export type Report = {
   qualityScore: number | null;
   qualityNotes: string | null;
   creditCost?: number;
+  catalogPreview?: CatalogPreview;
   file: ReportFileState;
   createdAt: string;
   updatedAt: string;
@@ -105,6 +126,7 @@ export type SearchResultItem = {
     cboCode: string;
     cnaeCode: string;
     harmfulAgentIds: string[];
+    preview?: PublicCatalogPreview;
   };
 };
 

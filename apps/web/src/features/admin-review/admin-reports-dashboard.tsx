@@ -138,7 +138,7 @@ export function AdminReportsDashboard() {
                       <div className="space-y-1">
                         <p className="font-semibold text-ink-charcoal">{item.title}</p>
                         <p className="text-sm text-ink-charcoal/60">
-                          {item.jobTitle}, {item.documentYear}
+                          {item.jobTitle}, {item.documentYear > 0 ? item.documentYear : "Ano não informado"}
                         </p>
                       </div>
                     </td>

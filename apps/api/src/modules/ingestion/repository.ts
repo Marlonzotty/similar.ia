@@ -1,3 +1,4 @@
+import { extractCatalogPreview } from "./catalog-preview";
 import type { PoolClient } from "pg";
 import { queryDatabase, withTransaction } from "../../db/client";
 
@@ -178,6 +179,7 @@ export async function saveExtractedDocument(input: {
         text_character_count = $8,
         quality_status = $9,
         quality_notes = $10,
+        metadata_json = COALESCE(metadata_json, '{}'::jsonb) || jsonb_build_object('catalogPreview', $11::jsonb),
         updated_at = NOW()
        WHERE id = $1`,
       [
@@ -190,7 +192,8 @@ export async function saveExtractedDocument(input: {
         extractedText,
         extractedText.length,
         input.qualityStatus,
-        input.qualityNotes
+        input.qualityNotes,
+        JSON.stringify(extractCatalogPreview(extractedText))
       ]
     );
 

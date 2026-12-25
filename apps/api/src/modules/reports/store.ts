@@ -1,5 +1,6 @@
 import type { Report } from "@similiaria/domain";
 import { queryDatabase } from "../../db/client";
+import { extractCatalogPreview, getPreviewTitle, mergeStoredAiPreview } from "../ingestion/catalog-preview";
 import { env } from "../../config/env";
 import { appendMemoryAudit, createAuditEvent, type AuditInput } from "../audit/store";
 import { findEditorialReport, listEditorialReports, writeEditorialChange } from "./editorial-repository";
@@ -95,42 +96,43 @@ function buildSeedReports() {
 
 const reports = new Map<string, Report>(buildSeedReports());
 
-export async function hydrateImportedReports() {
+export async function hydrateImportedReports(documentId?: string) {
   const result = await queryDatabase<{
     id: string;
     original_filename: string;
     size_bytes: number;
     extracted_text: string | null;
+    metadata_json: unknown;
     approval_status: string;
     commercial_report_id: string;
     commercial_status: string;
     commercial_credit_cost: number | null;
     created_at: string;
     updated_at: string;
-  }>(`SELECT id, commercial_report_id, commercial_status, commercial_credit_cost, original_filename, size_bytes, extracted_text, approval_status, created_at::TEXT, updated_at::TEXT
+  }>(`SELECT id, commercial_report_id, commercial_status, commercial_credit_cost, original_filename, size_bytes, extracted_text, metadata_json, approval_status, created_at::TEXT, updated_at::TEXT
       FROM raw_laud_documents
       WHERE approval_status = 'approved'
         AND commercial_report_id IS NOT NULL
         AND commercial_status = 'published'
-        AND extraction_status = 'done'`);
+        AND extraction_status = 'done' AND ($1::uuid IS NULL OR id = $1::uuid)`, [documentId ?? null]);
 
   for (const row of result.rows) {
-    const filename = row.original_filename.replace(/\.pdf$/iu, "");
-    const title = filename.replace(/[_-]+/gu, " ").trim() || `Laudo ${row.id.slice(0, 8)}`;
+    const preview = mergeStoredAiPreview(extractCatalogPreview(row.extracted_text ?? ""), row.metadata_json);
     const excerpt = row.extracted_text?.replace(/\s+/gu, " ").trim() ?? "Laudo importado da base documental.";
     const nowValue = row.updated_at ?? row.created_at;
     reports.set(row.commercial_report_id, {
       id: row.commercial_report_id,
-      title,
-      jobTitle: "Não informado",
-      cboCode: "Não informado",
-      cnaeCode: "Não informado",
-      stateCode: "Não informado",
-      regionCode: "Não informado",
+      title: getPreviewTitle(preview),
+      catalogPreview: preview,
+      jobTitle: preview.jobTitle,
+      cboCode: preview.cboCode,
+      cnaeCode: preview.cnaeCode,
+      stateCode: preview.stateCode,
+      regionCode: preview.regionCode,
       workActivity: excerpt.slice(0, 1000),
-      documentYear: new Date(row.created_at).getUTCFullYear(),
+      documentYear: preview.documentYear,
       documentType: "laudo",
-      thesisType: "Não informado",
+      thesisType: preview.thesisType,
       sourceName: "Acervo importado",
       technicalSummary: excerpt.slice(0, 2000),
       conclusionText: excerpt.slice(-2000),
@@ -138,7 +140,7 @@ export async function hydrateImportedReports() {
       status: "published",
       isSensitive: false,
       hasPersonalData: false,
-      anonymizationStatus: "sanitized",
+      anonymizationStatus: "pending",
       createdBy: "importer",
       reviewedBy: "legacy-migration",
       publishedAt: nowValue,

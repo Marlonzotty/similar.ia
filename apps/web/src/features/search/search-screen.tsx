@@ -48,7 +48,8 @@ const fieldLabels: Record<string, string> = {
   conclusionText: "conclusão",
   workActivity: "atividade",
   thesisType: "tese",
-  harmfulAgents: "agentes nocivos"
+  harmfulAgents: "agentes nocivos",
+  cboCode: "CBO", cnaeCode: "CNAE", catalogThemes: "temas do laudo", metadata: "filtros aplicados"
 };
 
 function labelFor(map: Record<string, string>, key: string) {
@@ -120,8 +121,8 @@ function ResultCard({ item, showCreditCost }: { item: SearchResultItem; showCred
   const creditCost = item.creditCost ?? (external ? null : 1);
   const locationDate = [item.metadata.stateCode, item.metadata.documentYear > 0 ? item.metadata.documentYear : null].filter(Boolean).join(", ");
   const details = [
-    item.metadata.cboCode && `CBO ${item.metadata.cboCode}`,
-    item.metadata.cnaeCode && `CNAE ${item.metadata.cnaeCode}`,
+    item.metadata.cboCode && `CBO ${item.metadata.preview && item.metadata.cboCode === "Não informado" ? "não localizado com segurança" : item.metadata.cboCode}`,
+    item.metadata.cnaeCode && `CNAE ${item.metadata.preview && item.metadata.cnaeCode === "Não informado" ? "não localizado com segurança" : item.metadata.cnaeCode}`,
     ...item.metadata.harmfulAgentIds.map((id) => labelFor(harmfulAgentLabels, id))
   ].filter(Boolean).join(", ");
   return (
@@ -137,6 +138,25 @@ function ResultCard({ item, showCreditCost }: { item: SearchResultItem; showCred
       </div>
 
       <h3 className="mt-3 text-lg font-bold leading-snug text-ink-charcoal">{item.title}</h3>
+
+      {item.metadata.preview ? (
+        <div className="mt-3 space-y-1 text-sm leading-6 text-ink-charcoal">
+          <p className="font-semibold text-bordeaux">Prévia do texto do laudo</p>
+          {item.metadata.preview.jobTitle !== "Não informado" && <p>Função: {item.metadata.preview.jobTitle}</p>}
+          {item.metadata.preview.themes.length > 0 ? (
+            <p>Temas mencionados: {item.metadata.preview.themes.map((theme) => theme.label).join(", ")}.</p>
+          ) : <p>Nenhum tema ocupacional identificado no texto extraído.</p>}
+          <p className="text-xs text-ink-charcoal/75">
+            {item.metadata.preview.aiReviewed ? "OCR com auxílio de IA. " : "Extração de texto/OCR. "}
+            {item.metadata.preview.conflicts.length ? "Há informações conflitantes; revise o documento. " : ""}
+            As menções não comprovam exposição ou conclusão pericial.
+          </p>
+          {(["cboCode", "cnaeCode"] as const).map((field) => {
+            const page = item.metadata.preview?.evidence[field];
+            return page ? <p className="text-xs text-ink-charcoal/75" key={field}>{field === "cboCode" ? "CBO" : "CNAE"} localizado na página {page}.</p> : null;
+          })}
+        </div>
+      ) : null}
 
       <div className="mt-4 border-t border-border-muted pt-3">
         <p className="text-sm font-semibold text-bordeaux">

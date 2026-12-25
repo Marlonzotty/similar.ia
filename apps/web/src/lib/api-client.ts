@@ -381,6 +381,12 @@ export async function listRawReports(token: string | null, query = "", page = 1,
   }>(`/api/v1/admin/raw-reports?${parameters.toString()}`, { token });
 }
 
+export async function enrichRawReportPreview(id: string, token: string | null) {
+  return request<{ message: string; aiReviewed: boolean }>(`/api/v1/admin/raw-reports/${id}/enrich-preview`, {
+    method: "POST", token
+  });
+}
+
 export async function approveRawReport(id: string, token: string | null) {
   return request<{ id: string; approvalStatus: "approved"; approvedAt: string }>(`/api/v1/admin/raw-reports/${id}/approve`, {
     method: "POST",

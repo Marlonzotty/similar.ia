@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { enrichCatalogPreview } from "./catalog-preview-service";
+import { hydrateImportedReports } from "../reports/store";
 import { getActorFromRequest } from "../auth/plugin";
 import { getPdfStream } from "../files/object-storage";
 import { approveRawLaud, getIngestionStatus, getRawLaudDetail, getRawLaudFile, linkRawLaudToCommercialReport, listRawLauds } from "./repository";
@@ -54,6 +56,23 @@ export async function registerIngestionRoutes(app: FastifyInstance) {
         .header("content-type", "application/pdf")
         .header("content-disposition", `inline; filename="${safeFilename}"`)
         .send(await getPdfStream(file.path));
+    }
+  );
+
+  app.post(
+    "/api/v1/admin/raw-reports/:id/enrich-preview",
+    { preHandler: app.requireRole({ allow: ["admin"] }) },
+    async (request, reply) => {
+      const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+      const result = await enrichCatalogPreview(id);
+      if (result.kind === "not_found") return reply.code(404).send({ message: "Extração concluída não encontrada." });
+      if (result.kind === "busy" || result.kind === "changed") return reply.code(409).send({ message: "Prévia em revisão ou alterada. Tente novamente." });
+      if (result.kind === "no_key") return reply.code(503).send({ message: "IA indisponível. A prévia OCR permanece disponível." });
+      if (result.kind === "provider_failed") return reply.code(502).send({ message: "A IA não retornou uma classificação válida. A prévia OCR permanece disponível." });
+      if (result.kind === "no_candidates") return { message: "Nenhum tema verificável localizado no OCR. Nenhuma chamada de IA efetuada.", aiReviewed: false };
+      // Refresh only the existing, published imported record. Approval/publication and credits stay unchanged.
+      await hydrateImportedReports(id);
+      return { message: "Prévia revisada com IA. Os campos CBO e CNAE continuam vinculados às evidências do OCR.", aiReviewed: true };
     }
   );
 
