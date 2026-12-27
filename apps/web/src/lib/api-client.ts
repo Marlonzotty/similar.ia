@@ -515,7 +515,8 @@ export async function downloadCrmDocumentFile(id: string, token: string | null) 
 }
 
 
-export type ReelBrief = { niche: string; topic: string; language: "pt-BR" | "en" | "es"; format: "hook_caption" | "list" };
+export type ReelGoal = "educate" | "clarify" | "practical" | "myths";
+export type ReelBrief = { niche: string; topic: string; audience?: string; context?: string; goal?: ReelGoal; language: "pt-BR" | "en" | "es"; format: "hook_caption" | "list" };
 
 export function generateReelHooks(brief: ReelBrief, token: string | null) {
   return request<{ hooks: string[] }>("/api/v1/crm/reels/hooks", { method: "POST", body: brief, token });

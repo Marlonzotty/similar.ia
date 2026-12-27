@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { ZodError } from "zod";
 import { env } from "../../config/env";
-import { registerReelAiRoutes, createReelRateLimiter } from "./reels-ai";
+import { registerReelAiRoutes, createReelRateLimiter, reelBrief, reelCaptionBrief } from "./reels-ai";
 
 test("limites por conta e janela global",()=>{
   const allow=createReelRateLimiter();
@@ -21,7 +21,7 @@ test("rotas exigem login e enviam somente briefing textual ao provedor configura
   });
   app.setErrorHandler((err,_req,reply)=>reply.code(err instanceof ZodError?400:500).send({message:"error"}));
   app.register(registerReelAiRoutes);await app.ready();
-  const brief={niche:"Advocacia",topic:"Organização de documentos",language:"pt-BR",format:"list"};
+  const brief={niche:"Advocacia",topic:"Organização de documentos",audience:"Pessoas antes da primeira consulta",context:"Focar em documentos públicos e na organização por data",goal:"practical",language:"pt-BR",format:"list"};
   const headers={authorization:"Bearer fake-test"};
   const calls: Array<Record<string,unknown>>=[];
   try{
@@ -35,14 +35,29 @@ test("rotas exigem login e enviam somente briefing textual ao provedor configura
     const url="/api/v1/crm/reels/hooks";
     assert.equal((await app.inject({method:"POST",url,payload:brief})).statusCode,401);
     assert.equal((await app.inject({method:"POST",url,headers,payload:{...brief,video:"not permitted"}})).statusCode,400);
+    assert.equal((await app.inject({method:"POST",url,headers,payload:{...brief,context:"a".repeat(701)}})).statusCode,400);
+    assert.equal((await app.inject({method:"POST",url,headers,payload:{...brief,goal:"inventado"}})).statusCode,400);
     assert.equal(calls.length,0);
     const response=await app.inject({method:"POST",url,headers,payload:brief});
     assert.equal(response.statusCode,200);assert.equal(response.json().hooks.length,3);
     const caption=await app.inject({method:"POST",url:"/api/v1/crm/reels/caption",headers,payload:{...brief,hook:response.json().hooks[2]}});
     assert.equal(caption.statusCode,200);assert.equal(caption.json().items.length,3);
     assert.deepEqual(calls.map(body=>body.max_output_tokens),[100,400]);
+    const prompts = calls.map(call=>(call.input as [{content:string},{content:[{text:string}]}]));
+    assert.deepEqual(JSON.parse(prompts[0]![1].content[0].text),brief);
+    assert.deepEqual(JSON.parse(prompts[1]![1].content[0].text),{...brief,hook:response.json().hooks[2]});
+    assert.ok(prompts.every(prompt=>prompt[0].content.includes("Não troque de tema") && prompt[0].content.includes("nem alegue ter pesquisado na web")));
     for(const body of calls){assert.equal(body.store,false);assert.equal(body.model,"gpt-6-luna");assert.deepEqual(body.reasoning,{effort:"none"});assert.equal(JSON.stringify(body).includes("local-fixture"),false);assert.equal(JSON.stringify(body).includes("input_file"),false);}
     env.AI_PROVIDER_API_KEY=undefined;
     assert.equal((await app.inject({method:"POST",url,headers,payload:brief})).statusCode,503);
   }finally{globalThis.fetch=oldFetch;env.AI_PROVIDER_API_KEY=oldKey;env.REELS_AI_MODEL=oldModel;await app.close();}
+});
+
+test("briefing antigo continua válido; contexto novo possui limites explícitos",()=>{
+  const legacy={niche:"Advocacia",topic:"Documentos",language:"pt-BR",format:"list"};
+  assert.equal(reelBrief.safeParse(legacy).success,true);
+  assert.equal(reelCaptionBrief.safeParse({...legacy,hook:"Organize seus documentos"}).success,true);
+  assert.equal(reelBrief.safeParse({...legacy,audience:"a".repeat(121)}).success,false);
+  assert.equal(reelBrief.safeParse({...legacy,context:"a".repeat(701)}).success,false);
+  assert.equal(reelBrief.safeParse({...legacy,context:"a".repeat(700),audience:"a".repeat(120),goal:"educate"}).success,true);
 });
