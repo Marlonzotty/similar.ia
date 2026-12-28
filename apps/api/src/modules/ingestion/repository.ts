@@ -327,16 +327,16 @@ export async function linkRawLaudToCommercialReport(documentId: string, reportId
 export async function listRawLauds(input: { query: string; page: number; pageSize: number; role: "admin" | "reviewer" | "client" }) {
   const offset = (input.page - 1) * input.pageSize;
   const query = input.query.trim();
-  const visibilityClause = input.role === "admin" ? "" : "approval_status = 'approved' AND ";
+  const visibilityClause = input.role === "admin" ? "TRUE" : "approval_status = 'approved' AND extraction_status = 'done'";
   const values: unknown[] = query
     ? [query, input.pageSize, offset]
     : [input.pageSize, offset];
   const whereClause = query
-    ? `${visibilityClause}extraction_status = 'done' AND (
+    ? `${visibilityClause} AND (
          to_tsvector('portuguese', COALESCE(extracted_text, '')) @@ websearch_to_tsquery('portuguese', $1)
          OR original_filename ILIKE '%' || $1 || '%'
        )`
-    : `${visibilityClause}extraction_status = 'done'`;
+    : visibilityClause;
   const scoreExpression = query
     ? "ts_rank_cd(to_tsvector('portuguese', COALESCE(extracted_text, '')), websearch_to_tsquery('portuguese', $1))"
     : "0";
@@ -354,6 +354,7 @@ export async function listRawLauds(input: { query: string; page: number; pageSiz
       approvedAt: string | null;
       characterCount: string;
       analysisStatus: string;
+      extractionStatus: string;
       score: number;
       snippet: string;
       createdAt: string;
@@ -369,6 +370,7 @@ export async function listRawLauds(input: { query: string; page: number; pageSiz
         approved_at::TEXT AS "approvedAt",
         text_character_count::TEXT AS "characterCount",
         analysis_status AS "analysisStatus",
+        extraction_status AS "extractionStatus",
         ${scoreExpression}::DOUBLE PRECISION AS score,
         LEFT(COALESCE(extracted_text, ''), 320) AS snippet,
         created_at::TEXT AS "createdAt"

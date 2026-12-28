@@ -5,6 +5,8 @@ import { AppShell } from "../../components/layout/app-shell";
 import { MetricValue, StatePanel } from "../../components/ui/states";
 import {
   approveRawReport,
+  createLaudoImportAuthorization,
+  revokeLaudoImportAuthorization,
   downloadRawReportPdf,
   enrichRawReportPreview,
   getIngestionStatus,
@@ -28,6 +30,8 @@ export function RawReportsScreen() {
   const [metricsError, setMetricsError] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [previewMessages, setPreviewMessages] = useState<Record<string, string>>({});
+  const [jobBusy,setJobBusy]=useState(false);
+  const [jobMessage,setJobMessage]=useState<string|null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const pageSize = 20;
   const storedUser = useSessionUser();
@@ -136,6 +140,35 @@ export function RawReportsScreen() {
     }
   }
 
+  async function authorizeImport() {
+    if(!isAdmin||jobBusy)return;
+    if(!window.confirm("Autorizar um importador por 48 horas para inserir PDFs originais e OCR? A autorização anterior será revogada. Não permite publicar, acessar laudos existentes ou alterar créditos."))return;
+    const autoPublish=window.confirm("Ativar publicação automática somente para laudos aprovados na revisão editorial, anonimizados e com verificação de segurança OK?");
+    let cost:number|null=null;
+    if(autoPublish){
+      const value=window.prompt("Quantos créditos cada laudo apto deverá custar? (1 a 100)");
+      if(value===null)return;
+      cost=Number(value);
+      if(!Number.isInteger(cost)||cost<1||cost>100){setJobMessage("Informe um custo inteiro de 1 a 100 créditos.");return;}
+    }
+    setJobBusy(true);setJobMessage(null);
+    try{
+      const config=await createLaudoImportAuthorization(getStoredSessionToken(),cost);
+      const url=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:"application/json"}));
+      const link=document.createElement("a");link.href=url;link.download="similar-import-autorizacao.json";link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      setJobMessage("Autorização baixada. Mantenha o arquivo privado; ele permite somente importar novos laudos por 48 horas.");
+    }catch{setJobMessage("Não foi possível autorizar o importador.");}
+    finally{setJobBusy(false);}
+  }
+  async function revokeImport() {
+    if(!isAdmin||jobBusy||!window.confirm("Revogar a autorização ativa do importador?"))return;
+    setJobBusy(true);setJobMessage(null);
+    try{await revokeLaudoImportAuthorization(getStoredSessionToken());setJobMessage("Autorização revogada.");}
+    catch{setJobMessage("Não foi possível revogar a autorização.");}
+    finally{setJobBusy(false);}
+  }
+
   const totals = status?.totals;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
@@ -156,6 +189,15 @@ export function RawReportsScreen() {
       </dl>
       ) : null}
 
+      {isAdmin && <section aria-label="Importação automática" className="mt-5 border-b border-border-muted pb-5">
+        <h2 className="text-base font-semibold text-bordeaux">Importação em lote</h2>
+        <p className="mt-1 text-sm text-ink-charcoal/75">Autorize o importador seguro para enviar PDFs privados e extrair OCR automaticamente. A publicação exige que o documento esteja apto à revisão editorial.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button disabled={jobBusy} onClick={()=>void authorizeImport()} type="button" className="rounded-md bg-bordeaux px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Autorizar importador</button>
+          <button disabled={jobBusy} onClick={()=>void revokeImport()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Revogar autorização</button>
+        </div>
+        {jobMessage&&<p role="status" className="mt-2 text-sm">{jobMessage}</p>}
+      </section>}
       <form
         className="mt-5 flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
@@ -194,7 +236,7 @@ export function RawReportsScreen() {
                 <div className="min-w-0">
                   <h2 className="break-words font-semibold text-bordeaux">{item.filename}</h2>
                   <p className="mt-2 text-sm text-bordeaux-soft">
-                    {item.pageCount} {item.pageCount === 1 ? "página" : "páginas"}, {item.ocrApplied ? "com OCR" : "com texto original"}
+                    {item.pageCount ?? "—"} {item.pageCount === 1 ? "página" : "páginas"}, {item.extractionStatus === "failed" ? "OCR pendente de recuperação" : item.ocrApplied ? "com OCR" : "com texto original"}
                   </p>
                   <p className="mt-1 text-sm">Qualidade: {item.qualityStatus}</p>
                   <span className={`mt-3 inline-flex rounded-md px-3 py-1 text-xs font-semibold ${item.approvalStatus === "approved" ? "bg-success-deep/12 text-success-deep" : "bg-accent-gold/20 text-bordeaux"}`}>
@@ -213,13 +255,13 @@ export function RawReportsScreen() {
                   >
                     Baixar PDF
                   </button>
-                  {isAdmin && <button
+                  {isAdmin && item.extractionStatus !== "failed" && <button
                     className="rounded-md border border-bordeaux px-4 py-2 text-sm font-semibold text-bordeaux disabled:opacity-50"
                     disabled={actionId !== null}
                     onClick={() => void enrichPreview(item)}
                     type="button"
                   >Revisar prévia com IA</button>}
-                  {isAdmin && item.approvalStatus !== "approved" ? (
+                  {isAdmin && item.approvalStatus !== "approved" && item.extractionStatus !== "failed" ? (
                     <button
                       className="rounded-md bg-success-deep px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={actionId === item.id}

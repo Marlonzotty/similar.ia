@@ -225,11 +225,15 @@ export async function transitionReportService(
   id: string,
   transition: ReportTransition,
   actor: ReportActor,
-  note?: string
+  note?: string,
+  expectedPublication?: { updatedAt:string; creditCost:number }
 ) {
   const current = await getReportForEdit(id);
   if (!current) return { kind: "not_found" as const };
   const { report, version, objectKey } = current;
+  if(expectedPublication && (report.updatedAt!==expectedPublication.updatedAt || report.creditCost!==expectedPublication.creditCost)){
+    return {kind:"invalid" as const,reason:"O laudo ou o custo foi alterado; revise antes de publicar."};
+  }
   if (env.EDITORIAL_STORE === "database" && transition === "publish") {
     if (!objectKey || !report.file.id || report.hasPersonalData) {
       return { kind: "invalid" as const, reason: "Anexe o PDF editorial e confirme que o arquivo não contém dados pessoais antes de publicar." };

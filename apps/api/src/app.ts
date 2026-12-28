@@ -6,6 +6,7 @@ import { registerAuthRoutes } from "./modules/auth/routes";
 import { registerAuditRoutes } from "./modules/audit/routes";
 import { registerFileRoutes } from "./modules/files/routes";
 import { registerHealthRoutes } from "./modules/health/routes";
+import { registerImportRoutes } from "./modules/ingestion/import-routes";
 import { registerIngestionRoutes } from "./modules/ingestion/routes";
 import { registerCreditRoutes } from "./modules/credits/routes";
 import { registerReelAiRoutes } from "./modules/crm/reels-ai";
@@ -103,6 +104,7 @@ export function createApp() {
   app.register(registerSearchRoutes);
   app.register(registerAuditRoutes);
   app.register(registerIngestionRoutes);
+  app.register(registerImportRoutes);
   app.register(registerCreditRoutes);
   if (env.crmEnabled) { app.register(registerCrmRoutes); app.register(registerReelAiRoutes); }
 

@@ -22,10 +22,13 @@
     "upload:laudos-storage": "tsx src/cli/upload-laudos-storage.ts",
     "approve:importados": "tsx src/cli/approve-imported-laudos.ts",
     "recover:laudos-docling": "node --import tsx src/cli/recover-laudos-docling.ts",
-    "test:docling-recovery": "node --import tsx --test src/modules/ingestion/docling-recovery.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts"
+    "test:docling-recovery": "node --import tsx --test src/modules/ingestion/docling-recovery.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts",
+    "import:laudos-docling": "node --import tsx src/cli/import-laudos-docling.ts",
+    "test:import-jobs": "node --import tsx --test src/modules/ingestion/import-jobs.e2e.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "@similiaria/domain": "0.1.0",
     "@types/nodemailer": "^8.0.1",
     "@visulima/disposable-email-domains": "^1.0.0",
