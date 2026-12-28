@@ -8,7 +8,7 @@
     "start": "tsx src/server.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/crm/reels-ai.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts",
+    "test:unit": "tsx --test src/modules/reports/service.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts src/modules/ai/provider.unit.test.ts src/modules/crm/reels-ai.test.ts src/modules/agent/prompt.unit.test.ts src/modules/search/service.unit.test.ts src/cli/plan-laudo-storage.unit.test.ts src/modules/ingestion/docling-recovery.unit.test.ts",
     "test:integration": "tsx --test src/modules/auth/auth.integration.test.ts src/modules/auth/auth.security.integration.test.ts src/modules/crm/crm.integration.test.ts src/modules/crm/social.integration.test.ts",
     "test:admin-credits": "node --import tsx --test src/modules/credits/admin-credit.integration.test.ts",
     "test:crm-schema": "node --import tsx --test src/modules/crm/deadline-schema.e2e.test.ts",
@@ -19,8 +19,10 @@
     "ingest:laudos": "tsx src/cli/ingest-laudos.ts",
     "ingest:status": "tsx src/cli/ingestion-status.ts",
     "enrich:laudo-previews": "tsx src/cli/enrich-laudo-previews.ts",
-    "upload:laudos-storage": "tsx src/cli/upload-laudos-storage.ts"
-    ,"approve:importados": "tsx src/cli/approve-imported-laudos.ts"
+    "upload:laudos-storage": "tsx src/cli/upload-laudos-storage.ts",
+    "approve:importados": "tsx src/cli/approve-imported-laudos.ts",
+    "recover:laudos-docling": "node --import tsx src/cli/recover-laudos-docling.ts",
+    "test:docling-recovery": "node --import tsx --test src/modules/ingestion/docling-recovery.unit.test.ts src/modules/ingestion/catalog-preview.unit.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1191.0",
