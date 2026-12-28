@@ -7,3 +7,6 @@ coverage
 .env.local
 *.log
 data/
+__pycache__/
+.venv-docling/
+models-docling/

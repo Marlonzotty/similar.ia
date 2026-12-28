@@ -72,23 +72,32 @@ const PERIOD_ONLY = new RegExp(`^${PERIOD}$`, "u");
 function extractPppCodes(source: string, add: (kind: "cbo" | "cnae", value: string) => void) {
   const lines = source.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
 
+  // Markdown emitted by Docling includes leading/trailing pipes and a header separator.
+  const cells = (line: string) => {
+    const parts = line.split("|").map(cell => cell.trim());
+    if (parts[0] === "") parts.shift();
+    if (parts.at(-1) === "") parts.pop();
+    return parts;
+  };
+  const separator = (row: string[]) => row.length > 1 && row.every(cell => /^:?-{3,}:?$/u.test(cell));
   // Explicit table separators preserve cell positions even with additional PPP columns.
   for (let i = 0; i < lines.length; i++) {
-    const header = lines[i]!.split("|").map((cell) => cell.trim());
+    const header = cells(lines[i]!);
     if (header.length < 2) continue;
     const cboIndex = header.findIndex((cell) => /^13\.6\s*[-–.]?\s*cbo$/u.test(cell));
     const cnaeIndex = header.findIndex((cell) => /^3\s*[-–.]?\s*cnae$/u.test(cell));
     const periodIndex = header.findIndex((cell) => /^13\.1\s*[-–.]?\s*periodo$/u.test(cell));
     const gfipIndex = header.findIndex((cell) => /^13\.7\s*[-–.]?\s*c[oe]d\.?\s*gfip(?:\/esocial)?$/u.test(cell));
     if (cboIndex < 0 && cnaeIndex < 0) continue;
-    for (let j = i + 1; j < lines.length; j++) {
-      const row = lines[j]!.split("|").map((cell) => cell.trim());
+    const start = separator(cells(lines[i + 1] ?? "")) ? i + 2 : i + 1;
+    for (let j = start; j < lines.length; j++) {
+      const row = cells(lines[j]!);
       if (row.length !== header.length) break;
       if (cboIndex >= 0 && ((periodIndex >= 0 && PERIOD_ONLY.test(row[periodIndex]!)) ||
           (header.length === 2 && gfipIndex >= 0 && /^\d{1,2}$/u.test(row[gfipIndex]!)))) {
         if (CBO_VALUE.test(row[cboIndex]!)) add("cbo", row[cboIndex]!);
       }
-      if (cnaeIndex >= 0 && j === i + 1 && CNAE_VALUE.test(row[cnaeIndex]!)) add("cnae", row[cnaeIndex]!);
+      if (cnaeIndex >= 0 && j === start && CNAE_VALUE.test(row[cnaeIndex]!)) add("cnae", row[cnaeIndex]!);
     }
   }
 
