@@ -1,7 +1,7 @@
 import type { FastifyInstance,FastifyRequest,FastifyReply } from "fastify";
 import { z } from "zod";
 import { parseRecoveryPages } from "./docling-recovery";
-import { authenticateImportJob,completeImport,getImportReservation,issueImportJob,reserveImport,revokeImportJobs } from "./import-repository";
+import { authenticateImportJob,completeImport,getImportReservation,issueImportJob,reserveImport,revokeImportJobs,revokeImportPublicationPolicies } from "./import-repository";
 import { MAX_IMPORT_BYTES,signImportPdf,verifyImportedPdf } from "./import-storage";
 
 const uuid=z.string().uuid();
@@ -39,6 +39,11 @@ export async function registerImportRoutesWithStorage(app:FastifyInstance,storag
     if(!uuid.safeParse(request.currentUser?.id).success)return reply.code(403).send({message:"Conta administrativa obrigatória."});
     try{await revokeImportJobs(request.currentUser!.id);return {revoked:true};}
     catch{return reply.code(503).send({message:"Não foi possível revogar o lote."});}
+  });
+  app.post("/api/v1/admin/import-jobs/revoke-publication",{preHandler:app.requireRole({allow:["admin"]})},async(request,reply)=>{
+    if(!uuid.safeParse(request.currentUser?.id).success)return reply.code(403).send({message:"Conta administrativa obrigatória."});
+    try{await revokeImportPublicationPolicies(request.currentUser!.id);return {revoked:true};}
+    catch{return reply.code(503).send({message:"Não foi possível cancelar a publicação automática."});}
   });
   const jobs=new WeakMap<FastifyRequest,string>();
   const authorize=async(request:FastifyRequest,reply:FastifyReply)=>{

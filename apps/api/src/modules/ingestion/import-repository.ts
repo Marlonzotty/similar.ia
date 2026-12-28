@@ -40,6 +40,12 @@ export async function revokeImportJobs(adminId:string){
   await prepareImportSchema();
   await queryDatabase("UPDATE raw_laud_import_jobs SET revoked_at=NOW() WHERE admin_id=$1 AND revoked_at IS NULL",[adminId]);
 }
+// A publication policy is not an upload credential. It survives token rotation,
+// expiry and shutdown, until the authorizing admin explicitly cancels it.
+export async function revokeImportPublicationPolicies(adminId:string){
+  await prepareImportSchema();
+  await queryDatabase("UPDATE raw_laud_import_jobs SET publication_revoked_at=NOW() WHERE admin_id=$1 AND auto_publish_credit_cost IS NOT NULL AND publication_revoked_at IS NULL",[adminId]);
+}
 export async function authenticateImportJob(authorization:string|undefined){
   const token=authorization?.match(/^Bearer (imp_[a-f0-9]{64})$/u)?.[1];
   if(!token)return null;

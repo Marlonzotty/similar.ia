@@ -7,6 +7,7 @@ import {
   approveRawReport,
   createLaudoImportAuthorization,
   revokeLaudoImportAuthorization,
+  revokeLaudoImportPublication,
   downloadRawReportPdf,
   enrichRawReportPreview,
   getIngestionStatus,
@@ -142,8 +143,8 @@ export function RawReportsScreen() {
 
   async function authorizeImport() {
     if(!isAdmin||jobBusy)return;
-    if(!window.confirm("Autorizar um importador por 48 horas para inserir PDFs originais e OCR? A autorização anterior será revogada. Não permite publicar, acessar laudos existentes ou alterar créditos."))return;
-    const autoPublish=window.confirm("Ativar publicação automática somente para laudos aprovados na revisão editorial, anonimizados e com verificação de segurança OK?");
+    if(!window.confirm("Autorizar um importador por 48 horas para inserir PDFs originais e OCR? O acesso anterior do importador será encerrado, sem cancelar políticas de publicação já autorizadas. Não permite publicar, acessar laudos existentes ou alterar créditos."))return;
+    const autoPublish=window.confirm("Ativar publicação automática deste lote somente para laudos aprovados na revisão editorial, anonimizados e com verificação de segurança OK? A política continua após as 48 horas do importador até ser cancelada.");
     let cost:number|null=null;
     if(autoPublish){
       const value=window.prompt("Quantos créditos cada laudo apto deverá custar? (1 a 100)");
@@ -162,10 +163,18 @@ export function RawReportsScreen() {
     finally{setJobBusy(false);}
   }
   async function revokeImport() {
-    if(!isAdmin||jobBusy||!window.confirm("Revogar a autorização ativa do importador?"))return;
+    if(!isAdmin||jobBusy||!window.confirm("Encerrar o acesso do importador? Isso não interrompe a publicação automática já autorizada de laudos elegíveis."))return;
     setJobBusy(true);setJobMessage(null);
-    try{await revokeLaudoImportAuthorization(getStoredSessionToken());setJobMessage("Autorização revogada.");}
+    try{await revokeLaudoImportAuthorization(getStoredSessionToken());setJobMessage("Acesso do importador encerrado. Políticas de publicação existentes foram mantidas.");}
     catch{setJobMessage("Não foi possível revogar a autorização.");}
+    finally{setJobBusy(false);}
+  }
+
+  async function revokePublication() {
+    if(!isAdmin||jobBusy||!window.confirm("Cancelar a publicação automática de todos os lotes autorizados pela sua conta? Laudos já publicados não serão alterados. Laudos pendentes continuarão disponíveis para revisão e publicação manual."))return;
+    setJobBusy(true);setJobMessage(null);
+    try{await revokeLaudoImportPublication(getStoredSessionToken());setJobMessage("Publicação automática cancelada para seus lotes; o acesso do importador não foi alterado.");}
+    catch{setJobMessage("Não foi possível cancelar a publicação automática.");}
     finally{setJobBusy(false);}
   }
 
@@ -191,10 +200,11 @@ export function RawReportsScreen() {
 
       {isAdmin && <section aria-label="Importação automática" className="mt-5 border-b border-border-muted pb-5">
         <h2 className="text-base font-semibold text-bordeaux">Importação em lote</h2>
-        <p className="mt-1 text-sm text-ink-charcoal/75">Autorize o importador seguro para enviar PDFs privados e extrair OCR automaticamente. A publicação exige que o documento esteja apto à revisão editorial.</p>
+        <p className="mt-1 text-sm text-ink-charcoal/75">Autorize o importador seguro para enviar PDFs privados e extrair OCR automaticamente. A publicação exige revisão editorial. Encerrar o importador não cancela a política de publicação dos lotes anteriores; use o botão específico para isso.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button disabled={jobBusy} onClick={()=>void authorizeImport()} type="button" className="rounded-md bg-bordeaux px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Autorizar importador</button>
-          <button disabled={jobBusy} onClick={()=>void revokeImport()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Revogar autorização</button>
+          <button disabled={jobBusy} onClick={()=>void revokeImport()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Encerrar importador</button>
+          <button disabled={jobBusy} onClick={()=>void revokePublication()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Cancelar publicação automática</button>
         </div>
         {jobMessage&&<p role="status" className="mt-2 text-sm">{jobMessage}</p>}
       </section>}

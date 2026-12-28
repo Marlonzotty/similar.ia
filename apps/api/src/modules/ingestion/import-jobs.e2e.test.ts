@@ -80,9 +80,26 @@ test("private batch authorization, duplicate boundary, OCR drafts, failed PDF, o
     assert.equal(failed.ocrStatus,"failed");
     assert.ok((await listRawLauds({query:"ficticio",page:1,pageSize:50,role:"admin"})).items.some(x=>x.id===failed.documentId&&x.extractionStatus==="failed"));
     assert.ok(!(await listRawLauds({query:"ficticio",page:1,pageSize:50,role:"reviewer"})).items.some(x=>x.id===failed.documentId));
-    await post("/api/v1/admin/import-jobs/revoke",admin,{});
+    // Expiry and renewal stop the upload credential, not the approved editorial policy.
+    await queryDatabase("UPDATE raw_laud_import_jobs SET expires_at=NOW()-interval '1 minute' WHERE id=$1",[job.id]);
     assert.equal((await post("/api/v1/import-jobs/reserve",worker,input)).statusCode,401);
+    assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
+    const replacement=(await post("/api/v1/admin/import-jobs",admin,{})).json();
+    const replacementWorker={authorization:"Bearer "+replacement.token};
+    assert.equal((await post("/api/v1/import-jobs/reserve",replacementWorker,input)).json().kind,"duplicate");
+    assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
+    await post("/api/v1/admin/import-jobs/revoke",admin,{});
+    assert.equal((await post("/api/v1/import-jobs/reserve",replacementWorker,input)).statusCode,401);
+    assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
+    // Policy cancellation is separate, admin-only and scoped to the authorizing account.
+    assert.equal((await post("/api/v1/admin/import-jobs/revoke-publication",reviewer,{})).statusCode,403);
+    assert.equal((await post("/api/v1/admin/import-jobs/revoke-publication",worker,{})).statusCode,401);
+    assert.equal((await post("/api/v1/admin/import-jobs/revoke-publication",other,{})).statusCode,200);
+    assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
+    const fresh=(await post("/api/v1/admin/import-jobs",admin,{})).json();
+    assert.equal((await post("/api/v1/admin/import-jobs/revoke-publication",admin,{})).statusCode,200);
     assert.equal(await publishEligibleImportedReport(approved,publish),null);
+    assert.equal((await post("/api/v1/import-jobs/reserve",{authorization:"Bearer "+fresh.token},input)).json().kind,"duplicate");
   }finally{
     await app.close();
     // This suite requires a disposable DB; clean its fixture records without touching anything else.

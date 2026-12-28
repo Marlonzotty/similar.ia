@@ -378,6 +378,10 @@ export async function revokeLaudoImportAuthorization(token: string | null) {
   return request<{revoked:boolean}>("/api/v1/admin/import-jobs/revoke",{method:"POST",token});
 }
 
+export async function revokeLaudoImportPublication(token: string | null) {
+  return request<{revoked:boolean}>("/api/v1/admin/import-jobs/revoke-publication",{method:"POST",token});
+}
+
 export async function getIngestionStatus(token: string | null) {
   return request<IngestionStatusResponse>("/api/v1/admin/ingestion/status", { token });
 }

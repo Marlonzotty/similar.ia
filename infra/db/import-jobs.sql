@@ -4,10 +4,12 @@ CREATE TABLE IF NOT EXISTS raw_laud_import_jobs (
   token_hash CHAR(64) NOT NULL UNIQUE,
   expires_at TIMESTAMPTZ NOT NULL,
   revoked_at TIMESTAMPTZ,
+  publication_revoked_at TIMESTAMPTZ,
   auto_publish_credit_cost INTEGER CHECK (auto_publish_credit_cost BETWEEN 1 AND 100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE raw_laud_import_jobs ADD COLUMN IF NOT EXISTS auto_publish_credit_cost INTEGER CHECK (auto_publish_credit_cost BETWEEN 1 AND 100);
+ALTER TABLE raw_laud_import_jobs ADD COLUMN IF NOT EXISTS publication_revoked_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS raw_laud_import_jobs_admin_idx ON raw_laud_import_jobs(admin_id);
 CREATE TABLE IF NOT EXISTS raw_laud_import_uploads (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
