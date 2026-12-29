@@ -351,6 +351,7 @@ export type RawReportItem = {
   approvedAt: string | null;
   characterCount: string;
   analysisStatus: string;
+  extractionStatus?: string;
   score: number;
   snippet: string;
   createdAt: string;
@@ -368,6 +369,18 @@ export type IngestionStatusResponse = {
   };
   latestRun: Record<string, unknown> | null;
 };
+
+export async function createLaudoImportAuthorization(token: string | null, autoPublishCreditCost: number | null) {
+  const result=await request<{id:string;token:string;expires_at:string;maxDocuments:number;maxBytes:number}>("/api/v1/admin/import-jobs",{method:"POST",token,body:{autoPublishCreditCost}});
+  return {...result,apiBaseUrl:new URL(API_BASE_URL).origin};
+}
+export async function revokeLaudoImportAuthorization(token: string | null) {
+  return request<{revoked:boolean}>("/api/v1/admin/import-jobs/revoke",{method:"POST",token});
+}
+
+export async function revokeLaudoImportPublication(token: string | null) {
+  return request<{revoked:boolean}>("/api/v1/admin/import-jobs/revoke-publication",{method:"POST",token});
+}
 
 export async function getIngestionStatus(token: string | null) {
   return request<IngestionStatusResponse>("/api/v1/admin/ingestion/status", { token });

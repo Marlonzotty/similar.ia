@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { reviewDecisionSchema } from "../reports/schemas";
 import { transitionReportService } from "../reports/service";
+import { publishEligibleImportedReport } from "../ingestion/import-auto-publication";
 import { getActorFromRequest } from "../auth/plugin";
 
 export async function registerReviewRoutes(app: FastifyInstance) {
@@ -69,7 +70,8 @@ export async function registerReviewRoutes(app: FastifyInstance) {
         return reply.code(409).send({ message: result.reason });
       }
 
-      return { status: result.report.status };
+      const published=await publishEligibleImportedReport(result.report);
+      return { status: published?.status ?? result.report.status };
     }
   );
 
