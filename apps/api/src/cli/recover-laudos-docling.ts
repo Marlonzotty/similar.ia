@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
@@ -27,7 +27,13 @@ function args() {
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) throw new Error("Use --limit 1..100");
   if (after !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(after)) throw new Error("Invalid --after UUID");
   if (applied && (all === (limit !== undefined))) throw new Error("Select exactly one: --apply --all or --apply --limit N");
-  return { applied, all, limit, after, retry: argv.includes("--retry") };
+  const localManifest = argv.includes("--local-manifest") ? value("--local-manifest") : null;
+  const importJobConfig = argv.includes("--import-job-config") ? value("--import-job-config") : null;
+  if (argv.includes("--local-manifest") || argv.includes("--import-job-config")) {
+    if (!localManifest || !importJobConfig || localManifest.startsWith("--") || importJobConfig.startsWith("--")) throw new Error("Local recovery requires both manifest and import job config");
+  }
+  if (localManifest && !applied) throw new Error("Select --apply and an explicit limit for local recovery");
+  return { applied, all, limit, after, retry: argv.includes("--retry"), localManifest, importJobConfig };
 }
 
 async function inventory() {
@@ -44,7 +50,7 @@ async function inventory() {
   return result.rows[0];
 }
 
-async function recover(row: Row, python: string, artifacts: string, helper: string) {
+async function recover(row: Row, python: string, artifacts: string, helper: string, localPdf?: string) {
   const directory = await mkdtemp(resolve(tmpdir(), "similar-ocr-"));
   try {
     const pdf = resolve(directory, "input.pdf");
@@ -57,10 +63,10 @@ async function recover(row: Row, python: string, artifacts: string, helper: stri
       hash.update(chunk);
       done(null, chunk);
     }});
-    await pipeline(await getPdfStream(row.archived_path), check, createWriteStream(pdf, { mode: 0o600, flags: "wx" }));
+    await pipeline(localPdf ? createReadStream(localPdf) : await getPdfStream(row.archived_path), check, createWriteStream(pdf, { mode: 0o600, flags: "wx" }));
     if (hash.digest("hex") !== row.checksum_sha256.trim()) throw new Error("Original checksum mismatch");
     // Do not pass API/database/storage credentials or proxy tokens to the OCR process.
-    const childEnv: NodeJS.ProcessEnv = {};
+    const childEnv: NodeJS.ProcessEnv = { PYTHONUTF8: "1" };
     for (const k of ["PATH", "HOME", "SystemRoot", "WINDIR", "TEMP", "TMPDIR", "TESSDATA_PREFIX", "LANG", "LC_ALL"]) {
       if (process.env[k]) childEnv[k] = process.env[k];
     }
@@ -129,6 +135,26 @@ async function main() {
   const root = basename(process.cwd()).toLowerCase() === "api" ? resolve(process.cwd(), "../..") : process.cwd();
   const helper = resolve(root, "scripts/docling_extract.py");
   if (!(await stat(artifacts)).isDirectory()) throw new Error("Local artifacts directory required");
+  // An explicit local manifest can repair only pending, failed documents from the specified new import job.
+  // Match the original by SHA-256 twice (inventory and extraction), never replace a storage object.
+  const localFiles = new Map<string, string>();
+  let localJobId: string | null = null;
+  if (options.localManifest && options.importJobConfig) {
+    const config = JSON.parse(await readFile(options.importJobConfig, "utf8")) as { id?: unknown };
+    if (typeof config.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(config.id)) throw new Error("Invalid import job id");
+    localJobId = config.id;
+    const entries = JSON.parse(await readFile(options.localManifest, "utf8")) as unknown;
+    if (!Array.isArray(entries) || !entries.length || entries.length > 1500) throw new Error("Invalid local manifest");
+    for (const entry of entries) {
+      if (!entry || typeof entry.path !== "string") throw new Error("Invalid local file path");
+      const path = resolve(entry.path);
+      const info = await stat(path);
+      if (!info.isFile() || info.size < 1 || info.size > MAX_BYTES) throw new Error("Invalid local PDF size");
+      const hash = createHash("sha256");
+      for await (const part of createReadStream(path)) hash.update(part);
+      localFiles.set(hash.digest("hex"), path);
+    }
+  }
   let cursor = options.after;
   let attempts = 0;
   const counts = { done: 0, needs_review: 0, changed: 0, failed: 0 };
@@ -139,13 +165,17 @@ async function main() {
       WHERE ($1::uuid IS NULL OR id>$1)
       AND ($2 OR NOT (COALESCE(metadata_json->'doclingRecovery'->>'version','')=$3
         AND COALESCE(metadata_json->'doclingRecovery'->>'status','')='done'))
-      ORDER BY id LIMIT $4`, [cursor, options.retry, RECOVERY_VERSION, limit]);
+      AND ($5::text IS NULL OR (metadata_json->>'importJobId'=$5 AND ocr_status='failed'
+        AND approval_status='pending' AND commercial_status='unlinked' AND checksum_sha256::text=ANY($6::text[])))
+      ORDER BY id LIMIT $4`, [cursor, options.retry, RECOVERY_VERSION, limit, localJobId, [...localFiles.keys()]]);
     if (!result.rows.length) break;
     for (const row of result.rows) {
       attempts++;
       cursor = row.id;
       try {
-        const status = await recover(row, python, resolve(artifacts), helper);
+        const localPdf = localFiles.get(row.checksum_sha256.trim());
+        if (localJobId && !localPdf) throw new Error("Local PDF not in manifest");
+        const status = await recover(row, python, resolve(artifacts), helper, localPdf);
         counts[status]++;
         console.log(JSON.stringify({ event: "document", id: row.id, status }));
       } catch {
