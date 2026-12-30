@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {z} from "zod";
-import {parseRecoveryPages} from "../modules/ingestion/docling-recovery";
+import {assessRecovery,parseRecoveryPages} from "../modules/ingestion/docling-recovery";
 const exec=promisify(execFile);
 const MAX=200*1024*1024;
 const configSchema=z.object({apiBaseUrl:z.string().url(),token:z.string().regex(/^imp_[a-f0-9]{64}$/u)}).passthrough();
@@ -66,12 +66,16 @@ async function main(){
       let pages:ReturnType<typeof parseRecoveryPages>=[];
       try{
         const output=resolve(temp,"pages.jsonl");
-        const childEnv:NodeJS.ProcessEnv={};
+        const childEnv:NodeJS.ProcessEnv={ PYTHONUTF8: "1" };
         for(const k of ["PATH","HOME","SystemRoot","WINDIR","TEMP","TMPDIR","TESSDATA_PREFIX","LANG","LC_ALL"])if(process.env[k])childEnv[k]=process.env[k];
         await exec(python,[helper,path,output,"--artifacts",resolve(artifacts),"--max-pages","500"],{env:childEnv,timeout:30*60_000,maxBuffer:2*1024*1024,windowsHide:true});
         if((await stat(output)).size>18*1024*1024)throw Error("OCR output too large");
         pages=parseRecoveryPages(await readFile(output,"utf8"));
       }catch{ /* retain original as failed/needs review rather than invent text */ }
+      // Optional strict mode: keep unreadable documents local for retry, rather than recording an empty extraction.
+      if(has("--require-ocr")&&(!pages.length||!assessRecovery(pages,{pageCount:null,text:null,oldPages:[]}).accept)){
+        counts.ocrFailed++;console.log(JSON.stringify({event:"document",index:index+1,status:"ocr_pending_retry"}));continue;
+      }
       // Refresh expiration after OCR and recheck duplicates before any upload.
       reserve=await post("/api/v1/import-jobs/reserve",input);
       if(reserve.kind==="duplicate"){counts.duplicate++;console.log(JSON.stringify({event:"document",index:index+1,status:"duplicate"}));continue;}

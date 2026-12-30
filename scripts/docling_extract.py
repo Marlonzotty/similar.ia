@@ -22,6 +22,12 @@ def explicit_code_lines(text: str) -> list[str]:
     return list(dict.fromkeys(match.group(0).strip() for match in CODE_LINE.finditer(text)))
 
 
+def read_cli_text(args: list[str], timeout: int) -> str:
+    """Tesseract emits UTF-8, including on Windows with a legacy code page."""
+    return subprocess.run(args, capture_output=True, encoding="utf-8", errors="strict",
+                          check=True, timeout=timeout).stdout or ""
+
+
 def linear_ocr(pdf: Path, page_no: int) -> str:
     import pypdfium2 as pdfium
     # Independent line-preserving read for scanned pages where layout separates labels and values.
@@ -40,8 +46,7 @@ def linear_ocr(pdf: Path, page_no: int) -> str:
         finally:
             page.close()
             document.close()
-        return subprocess.run(["tesseract", str(image), "stdout", "-l", "por+eng", "--psm", "6"],
-                              capture_output=True, text=True, check=True, timeout=180).stdout
+        return read_cli_text(["tesseract", str(image), "stdout", "-l", "por+eng", "--psm", "6"], 180)
 
 
 def extract(pdf: Path, output: Path, artifacts: Path, max_pages: int) -> None:
@@ -52,7 +57,7 @@ def extract(pdf: Path, output: Path, artifacts: Path, max_pages: int) -> None:
 
     if not artifacts.is_dir():
         raise RuntimeError("Local model artifacts are required")
-    langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, check=True).stdout.splitlines()
+    langs = read_cli_text(["tesseract", "--list-langs"], 30).splitlines()
     if not {"por", "eng"}.issubset({line.strip() for line in langs}):
         raise RuntimeError("Tesseract requires por and eng")
     reader = open_reader(pdf)
@@ -78,7 +83,7 @@ def extract(pdf: Path, output: Path, artifacts: Path, max_pages: int) -> None:
             if page_metrics(native_text)["qualityStatus"] != "textual":
                 try:
                     linear_text = linear_ocr(pdf, page)
-                except (subprocess.SubprocessError, OSError):
+                except (subprocess.SubprocessError, OSError, UnicodeError):
                     # Docling remains primary; a failed supplementary pass is not a reason to fake data.
                     linear_text = ""
             # Preserve native evidence and supplement only explicit, complete code lines.
