@@ -17,7 +17,7 @@ test("private batch authorization, duplicate boundary, OCR drafts, failed PDF, o
   assert.equal(env.EDITORIAL_STORE,"database");
   const ids={admin:randomUUID(),reviewer:randomUUID(),client:randomUUID(),other:randomUUID()};
   const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
-  const checksums=[hash("fixture-one"),hash("fixture-two")];
+  const checksums=[hash("fixture-one"),hash("fixture-two"),hash("fixture-three")];
   const app=Fastify();
   registerAuthPlugin(app);
   let verifyAllowed=true;
@@ -88,6 +88,37 @@ test("private batch authorization, duplicate boundary, OCR drafts, failed PDF, o
     const replacementWorker={authorization:"Bearer "+replacement.token};
     assert.equal((await post("/api/v1/import-jobs/reserve",replacementWorker,input)).json().kind,"duplicate");
     assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
+    // Simulate a document imported before the editorial store was enabled.
+    const res3=(await post("/api/v1/import-jobs/reserve",replacementWorker,{...input,checksum:checksums[2],sourceKey:"fixture3"})).json();
+    const completed3=(await post("/api/v1/import-jobs/complete",replacementWorker,{reservationId:res3.reservationId,pages})).json();
+    const previous=(await queryDatabase("SELECT commercial_report_id FROM raw_laud_documents WHERE id=$1",[completed3.documentId])).rows[0].commercial_report_id;
+    await queryDatabase("UPDATE raw_laud_documents SET commercial_report_id=NULL,commercial_status='unlinked' WHERE id=$1",[completed3.documentId]);
+    await queryDatabase("DELETE FROM editorial_audit_events WHERE entity_id=$1",[previous]);
+    await queryDatabase("DELETE FROM editorial_reports WHERE id=$1",[previous]);
+    const route="/api/v1/admin/import-jobs/"+replacement.id+"/prepare-editorial";
+    const policy={authorizePublication:true,creditCost:3,limit:10};
+    assert.equal((await post(route,client,policy)).statusCode,403);
+    assert.equal((await post(route,reviewer,policy)).statusCode,403);
+    assert.equal((await post(route,replacementWorker,policy)).statusCode,401);
+    assert.equal((await post(route,other,policy)).statusCode,404);
+    assert.equal((await post(route,admin,{creditCost:3})).statusCode,400);
+    const list=(headers:Record<string,string>)=>app.inject({method:"GET",url:"/api/v1/admin/import-jobs",headers});
+    assert.equal((await list(client)).statusCode,403);
+    assert.equal((await list(replacementWorker)).statusCode,401);
+    const before=(await list(admin)).json();
+    assert.equal(before.jobs.find((j:any)=>j.id===replacement.id).pending,1);
+    assert.ok(!before.jobs.some((j:any)=>j.token||j.token_hash));
+    assert.ok(!(await list(other)).json().jobs.some((j:any)=>j.id===replacement.id));
+    assert.equal((await post(route,admin,policy)).json().created,1);
+    assert.equal((await post(route,admin,policy)).json().created,0);
+    assert.equal((await list(admin)).json().jobs.find((j:any)=>j.id===replacement.id).pending,0);
+    assert.equal((await post(route,admin,{...policy,creditCost:4})).statusCode,409);
+    const backfilled=(await queryDatabase("SELECT commercial_report_id,approval_status,commercial_status FROM raw_laud_documents WHERE id=$1",[completed3.documentId])).rows[0];
+    assert.equal(backfilled.approval_status,"pending");assert.equal(backfilled.commercial_status,"draft");
+    const draft3=(await queryDatabase<{snapshot:Report}>("SELECT snapshot FROM editorial_reports WHERE id=$1",[backfilled.commercial_report_id])).rows[0]!.snapshot;
+    assert.equal(draft3.status,"draft");assert.equal(draft3.file.uploaded,false);assert.equal(draft3.hasPersonalData,true);
+    assert.equal(await publishEligibleImportedReport(draft3,publish),null);
+    await queryDatabase("DELETE FROM editorial_audit_events WHERE entity_id=$1",[replacement.id]);
     await post("/api/v1/admin/import-jobs/revoke",admin,{});
     assert.equal((await post("/api/v1/import-jobs/reserve",replacementWorker,input)).statusCode,401);
     assert.equal((await publishEligibleImportedReport(approved,publish))?.status,"published");
@@ -99,6 +130,7 @@ test("private batch authorization, duplicate boundary, OCR drafts, failed PDF, o
     const fresh=(await post("/api/v1/admin/import-jobs",admin,{})).json();
     assert.equal((await post("/api/v1/admin/import-jobs/revoke-publication",admin,{})).statusCode,200);
     assert.equal(await publishEligibleImportedReport(approved,publish),null);
+    assert.equal((await post(route,admin,policy)).statusCode,409);
     assert.equal((await post("/api/v1/import-jobs/reserve",{authorization:"Bearer "+fresh.token},input)).json().kind,"duplicate");
   }finally{
     await app.close();

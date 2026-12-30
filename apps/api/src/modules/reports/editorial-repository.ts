@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import type { Report } from "@similiaria/domain";
 import { queryDatabase, withTransaction } from "../../db/client";
 import type { AuditLogEntry } from "../audit/store";
@@ -13,6 +15,13 @@ export class EditorialConflictError extends Error {
   constructor() {
     super("Outro usuário alterou este laudo. Recarregue antes de tentar de novo.");
   }
+}
+
+export async function prepareEditorialSchema() {
+  const root=basename(process.cwd()).toLowerCase()==="api"?resolve(process.cwd(),"../.."):process.cwd();
+  const sql=await readFile(resolve(root,"infra/db/editorial.sql"),"utf8");
+  await withTransaction(async c=>{await c.query(sql);});
+  await verifyEditorialSchema();
 }
 
 export async function verifyEditorialSchema() {

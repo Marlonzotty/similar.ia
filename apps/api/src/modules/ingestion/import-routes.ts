@@ -1,7 +1,7 @@
 import type { FastifyInstance,FastifyRequest,FastifyReply } from "fastify";
 import { z } from "zod";
 import { parseRecoveryPages } from "./docling-recovery";
-import { authenticateImportJob,completeImport,getImportReservation,issueImportJob,reserveImport,revokeImportJobs,revokeImportPublicationPolicies } from "./import-repository";
+import { authenticateImportJob,completeImport,getImportReservation,issueImportJob,listImportedBacklogs,prepareImportedBacklog,reserveImport,revokeImportJobs,revokeImportPublicationPolicies } from "./import-repository";
 import { MAX_IMPORT_BYTES,signImportPdf,verifyImportedPdf } from "./import-storage";
 
 const uuid=z.string().uuid();
@@ -34,6 +34,25 @@ export async function registerImportRoutesWithStorage(app:FastifyInstance,storag
       if(!job)return reply.code(403).send({message:"Conta administrativa verificada obrigatória."});
       return reply.header("cache-control","no-store").code(201).send(job);
     }catch{return reply.code(503).send({message:"Importador indisponível. Verifique a migração e configuração."});}
+  });
+  app.get("/api/v1/admin/import-jobs",{preHandler:app.requireRole({allow:["admin"]})},async(request,reply)=>{
+    if(!uuid.safeParse(request.currentUser?.id).success)return reply.code(403).send({message:"Conta administrativa verificada obrigatória."});
+    try{return reply.header("cache-control","no-store").send(await listImportedBacklogs(request.currentUser!.id));}
+    catch{return reply.code(503).send({message:"Não foi possível consultar lotes."});}
+  });
+  app.post("/api/v1/admin/import-jobs/:id/prepare-editorial",{preHandler:app.requireRole({allow:["admin"]})},async(request,reply)=>{
+    if(!uuid.safeParse(request.currentUser?.id).success)return reply.code(403).send({message:"Conta administrativa verificada obrigatória."});
+    const params=z.object({id:uuid}).safeParse(request.params);
+    const body=z.object({authorizePublication:z.literal(true),creditCost:z.number().int().min(1).max(100),limit:z.number().int().min(1).max(100).default(100)}).strict().safeParse(request.body);
+    if(!params.success||!body.success)return reply.code(400).send({message:"Lote ou custo inválido."});
+    try{
+      const result=await prepareImportedBacklog(request.currentUser!.id,params.data.id,body.data.creditCost,body.data.limit);
+      if(result.kind==="unavailable")return reply.code(503).send({message:"Configure armazenamento editorial persistente."});
+      if(result.kind==="not_found")return reply.code(404).send({message:"Lote não encontrado."});
+      if(result.kind==="conflict")return reply.code(409).send({message:"Política revogada ou custo diferente."});
+      if(result.kind==="invalid")return reply.code(400).send({message:"Custo ou limite inválido."});
+      return result;
+    }catch{return reply.code(503).send({message:"Não foi possível preparar a fila editorial."});}
   });
   app.post("/api/v1/admin/import-jobs/revoke",{preHandler:app.requireRole({allow:["admin"]})},async(request,reply)=>{
     if(!uuid.safeParse(request.currentUser?.id).success)return reply.code(403).send({message:"Conta administrativa obrigatória."});

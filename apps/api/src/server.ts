@@ -4,12 +4,12 @@ import { prepareCrmDatabase } from "./modules/crm/repository";
 import { createApp } from "./app";
 import { hydrateImportedReports } from "./modules/reports/store";
 
-import { verifyEditorialSchema } from "./modules/reports/editorial-repository";
+import { prepareEditorialSchema } from "./modules/reports/editorial-repository";
 
 async function start() {
   if (env.EDITORIAL_STORE === "database") {
     verifyEditorialStorageConfig();
-    await verifyEditorialSchema();
+    await prepareEditorialSchema();
   }
   if (env.crmEnabled && env.NODE_ENV === "production") verifyOptionalCrmStorageConfig();
   const app = createApp();
