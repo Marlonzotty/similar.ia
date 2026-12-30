@@ -84,6 +84,63 @@ export async function getImportReservation(jobId:string,id:string){
   return r.rows[0]??null;
 }
 
+async function createImportedDraft(c:PoolClient,rawId:string,jobId:string,adminId:string,creditCost:number|null,preview:ReturnType<typeof extractCatalogPreview>){
+  const reportId=crypto.randomUUID(),now=new Date().toISOString();
+        const draft:Report={id:reportId,title:getPreviewTitle(preview),catalogPreview:preview,jobTitle:preview.jobTitle,cboCode:preview.cboCode,cnaeCode:preview.cnaeCode,
+          stateCode:preview.stateCode,regionCode:preview.regionCode,workActivity:"A confirmar na revisão editorial.",documentYear:preview.documentYear,
+          documentType:"laudo",thesisType:preview.thesisType,sourceName:"Acervo importado",technicalSummary:"A confirmar na revisão editorial.",conclusionText:"A confirmar na revisão editorial.",
+          harmfulAgentIds:[],status:"draft",isSensitive:true,hasPersonalData:true,anonymizationStatus:"pending",createdBy:adminId,reviewedBy:null,
+          publishedAt:null,archivedAt:null,reviewNote:"OCR concluído. Anonimizar e revisar antes de publicar.",qualityScore:null,qualityNotes:null,
+          ...(creditCost===null?{}:{creditCost}),
+          file:{uploaded:false,malwareScanStatus:"pending",id:null,originalFilename:null,mimeType:null,sizeBytes:null},createdAt:now,updatedAt:now};
+        await c.query("INSERT INTO editorial_reports(id,snapshot,pdf_object_key) VALUES($1,$2,NULL)",[reportId,JSON.stringify(draft)]);
+        await c.query("UPDATE raw_laud_documents SET commercial_report_id=$2,commercial_status='draft' WHERE id=$1",[rawId,reportId]);
+        await c.query("INSERT INTO editorial_audit_events(id,actor_user_id,entity_id,action,payload,created_at) VALUES($1,$2,$3,'report.import_draft_created',$4::jsonb,NOW())",
+          [crypto.randomUUID(),adminId,reportId,JSON.stringify({rawDocumentId:rawId,importJobId:jobId})]);
+}
+
+export async function listImportedBacklogs(adminId:string){
+  await prepareImportSchema();
+  const result=await queryDatabase<{id:string;createdAt:string;creditCost:number|null;publicationRevoked:boolean;imported:number;pending:number}>(`
+    SELECT j.id,j.created_at::text AS "createdAt",j.auto_publish_credit_cost AS "creditCost",
+      j.publication_revoked_at IS NOT NULL AS "publicationRevoked",
+      COUNT(r.id)::int AS imported,COUNT(r.id) FILTER (WHERE r.commercial_report_id IS NULL AND r.commercial_status='unlinked'
+        AND r.ocr_status='done' AND r.extraction_status='done' AND r.quality_status IN ('passed','needs_review'))::int AS pending
+      FROM raw_laud_import_jobs j JOIN app_users u ON u.id=j.admin_id JOIN app_user_staff s ON s.user_id=u.id
+      LEFT JOIN raw_laud_documents r ON r.metadata_json->>'importJobId'=j.id::text
+      WHERE j.admin_id=$1 AND u.status='active' AND u.email_verified AND s.role='admin'
+      GROUP BY j.id ORDER BY j.created_at DESC LIMIT 50`,[adminId]);
+  return {enabled:env.EDITORIAL_STORE==="database",jobs:result.rows};
+}
+
+export async function prepareImportedBacklog(adminId:string,jobId:string,creditCost:number,limit:number){
+  if(env.EDITORIAL_STORE!=="database")return {kind:"unavailable"} as const;
+  if(!Number.isInteger(creditCost)||creditCost<1||creditCost>100||!Number.isInteger(limit)||limit<1||limit>100)return {kind:"invalid"} as const;
+  await prepareImportSchema();
+  return withTransaction(async c=>{
+    const result=await c.query<{auto_publish_credit_cost:number|null;publication_revoked_at:Date|null}>(`SELECT j.auto_publish_credit_cost,j.publication_revoked_at
+      FROM raw_laud_import_jobs j JOIN app_users u ON u.id=j.admin_id JOIN app_user_staff s ON s.user_id=u.id
+      WHERE j.id=$1 AND j.admin_id=$2 AND u.status='active' AND u.email_verified AND s.role='admin' FOR UPDATE OF j`,[jobId,adminId]);
+    const job=result.rows[0];
+    if(!job)return {kind:"not_found"} as const;
+    if(job.publication_revoked_at!==null||(job.auto_publish_credit_cost!==null&&job.auto_publish_credit_cost!==creditCost))return {kind:"conflict"} as const;
+    if(job.auto_publish_credit_cost===null){
+      await c.query("UPDATE raw_laud_import_jobs SET auto_publish_credit_cost=$2 WHERE id=$1",[jobId,creditCost]);
+      await c.query("INSERT INTO editorial_audit_events(id,actor_user_id,entity_id,action,payload,created_at) VALUES($1,$2,$3,'import.publication_policy_authorized',$4::jsonb,NOW())",
+        [crypto.randomUUID(),adminId,jobId,JSON.stringify({creditCost})]);
+    }
+    const selected=await c.query<{id:string;extracted_text:string}>(`SELECT id,extracted_text FROM raw_laud_documents
+      WHERE metadata_json->>'importJobId'=$1 AND commercial_report_id IS NULL AND commercial_status='unlinked'
+        AND ocr_status='done' AND extraction_status='done' AND quality_status IN ('passed','needs_review')
+      ORDER BY created_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`,[jobId,limit]);
+    for(const row of selected.rows)await createImportedDraft(c,row.id,jobId,adminId,creditCost,extractCatalogPreview(row.extracted_text??""));
+    const remaining=await c.query<{n:string}>(`SELECT COUNT(*)::text AS n FROM raw_laud_documents
+      WHERE metadata_json->>'importJobId'=$1 AND commercial_report_id IS NULL AND commercial_status='unlinked'
+      AND ocr_status='done' AND extraction_status='done' AND quality_status IN ('passed','needs_review')`,[jobId]);
+    return {kind:"prepared",created:selected.rowCount??0,remaining:Number(remaining.rows[0]?.n??0)} as const;
+  });
+}
+
 export async function completeImport(jobId:string,reservationId:string,storagePath:string,pages:ExtractedPage[]){
   return withTransaction(async c=>{
     if(!await lockActiveJob(c,jobId))return {kind:"unauthorized"} as const;
@@ -116,18 +173,7 @@ export async function completeImport(jobId:string,reservationId:string,storagePa
       // Never automatically treat raw PDFs as sanitized, malware-free, or publishable.
       if(accepted && env.EDITORIAL_STORE==="database"){
         const settings=(await c.query<{admin_id:string;auto_publish_credit_cost:number|null}>("SELECT admin_id,auto_publish_credit_cost FROM raw_laud_import_jobs WHERE id=$1",[jobId])).rows[0]!;
-        const reportId=crypto.randomUUID(),now=new Date().toISOString();
-        const draft:Report={id:reportId,title:getPreviewTitle(preview),catalogPreview:preview,jobTitle:preview.jobTitle,cboCode:preview.cboCode,cnaeCode:preview.cnaeCode,
-          stateCode:preview.stateCode,regionCode:preview.regionCode,workActivity:"A confirmar na revisão editorial.",documentYear:preview.documentYear,
-          documentType:"laudo",thesisType:preview.thesisType,sourceName:"Acervo importado",technicalSummary:"A confirmar na revisão editorial.",conclusionText:"A confirmar na revisão editorial.",
-          harmfulAgentIds:[],status:"draft",isSensitive:true,hasPersonalData:true,anonymizationStatus:"pending",createdBy:settings.admin_id,reviewedBy:null,
-          publishedAt:null,archivedAt:null,reviewNote:"OCR concluído. Anonimizar e revisar antes de publicar.",qualityScore:null,qualityNotes:null,
-          ...(settings.auto_publish_credit_cost===null?{}:{creditCost:settings.auto_publish_credit_cost}),
-          file:{uploaded:false,malwareScanStatus:"pending",id:null,originalFilename:null,mimeType:null,sizeBytes:null},createdAt:now,updatedAt:now};
-        await c.query("INSERT INTO editorial_reports(id,snapshot,pdf_object_key) VALUES($1,$2,NULL)",[reportId,JSON.stringify(draft)]);
-        await c.query("UPDATE raw_laud_documents SET commercial_report_id=$2,commercial_status='draft' WHERE id=$1",[id,reportId]);
-        await c.query("INSERT INTO editorial_audit_events(id,actor_user_id,entity_id,action,payload,created_at) VALUES($1,$2,$3,'report.import_draft_created',$4::jsonb,NOW())",
-          [crypto.randomUUID(),settings.admin_id,reportId,JSON.stringify({rawDocumentId:id,importJobId:jobId})]);
+        await createImportedDraft(c,id,jobId,settings.admin_id,settings.auto_publish_credit_cost,preview);
       }
 
     }

@@ -8,6 +8,9 @@ import {
   createLaudoImportAuthorization,
   revokeLaudoImportAuthorization,
   revokeLaudoImportPublication,
+  listEditorialBacklogs,
+  prepareEditorialBacklog,
+  type EditorialBacklog,
   downloadRawReportPdf,
   enrichRawReportPreview,
   getIngestionStatus,
@@ -32,6 +35,8 @@ export function RawReportsScreen() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [previewMessages, setPreviewMessages] = useState<Record<string, string>>({});
   const [jobBusy,setJobBusy]=useState(false);
+  const [backlogs,setBacklogs]=useState<EditorialBacklog[]>([]);
+  const [editorialEnabled,setEditorialEnabled]=useState<boolean|null>(null);
   const [jobMessage,setJobMessage]=useState<string|null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
   const pageSize = 20;
@@ -141,6 +146,33 @@ export function RawReportsScreen() {
     }
   }
 
+  async function loadBacklogs() {
+    try{
+      const result=await listEditorialBacklogs(getStoredSessionToken());
+      setBacklogs(result.jobs);setEditorialEnabled(result.enabled);
+    }catch{setJobMessage("Não foi possível consultar os lotes.");}
+  }
+
+  async function prepareBacklog(job:EditorialBacklog) {
+    if(!isAdmin||jobBusy||!editorialEnabled||job.publicationRevoked)return;
+    const value=job.creditCost===null?window.prompt("Quantos créditos por laudo elegível? (1 a 100)"):String(job.creditCost);
+    if(value===null)return;
+    const cost=Number(value);
+    if(!Number.isInteger(cost)||cost<1||cost>100){setJobMessage("Informe um custo inteiro de 1 a 100 créditos.");return;}
+    if(!window.confirm(`Autorizar publicação dos laudos elegíveis deste lote por ${cost} crédito(s), somente após direitos de publicação, anonimização, aprovação editorial e scan limpo? Os brutos permanecem privados.`))return;
+    setJobBusy(true);setJobMessage(null);
+    try{
+      let count=0;
+      for(let i=0;i<15;i++){
+        const result=await prepareEditorialBacklog(getStoredSessionToken(),job.id,cost);
+        count+=result.created;setJobMessage(`${count} rascunhos preparados; ${result.remaining} restantes. Nenhum bruto publicado.`);
+        if(result.remaining===0||result.created===0)break;
+      }
+      await loadBacklogs();await load();
+    }catch(e){setJobMessage(e instanceof Error?e.message:"Não foi possível preparar o lote.");}
+    finally{setJobBusy(false);}
+  }
+
   async function authorizeImport() {
     if(!isAdmin||jobBusy)return;
     if(!window.confirm("Autorizar um importador por 48 horas para inserir PDFs originais e OCR? O acesso anterior do importador será encerrado, sem cancelar políticas de publicação já autorizadas. Não permite publicar, acessar laudos existentes ou alterar créditos."))return;
@@ -205,6 +237,14 @@ export function RawReportsScreen() {
           <button disabled={jobBusy} onClick={()=>void authorizeImport()} type="button" className="rounded-md bg-bordeaux px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Autorizar importador</button>
           <button disabled={jobBusy} onClick={()=>void revokeImport()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Encerrar importador</button>
           <button disabled={jobBusy} onClick={()=>void revokePublication()} type="button" className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Cancelar publicação automática</button>
+        </div>
+        <div className="mt-4">
+          <button type="button" onClick={()=>void loadBacklogs()} disabled={jobBusy} className="rounded-md border border-bordeaux px-4 py-2 text-sm text-bordeaux disabled:opacity-50">Consultar fila editorial dos lotes</button>
+          {editorialEnabled===false&&<p className="mt-2 text-sm">A persistência editorial não está habilitada. O acervo bruto continua privado.</p>}
+          {backlogs.length>0&&<ul className="mt-3 divide-y divide-border-muted">{backlogs.map(job=><li key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+            <div><p className="font-semibold">{new Date(job.createdAt).toLocaleString("pt-BR")}</p><p>{job.imported} importados · {job.pending} aguardando rascunho</p></div>
+            <button type="button" disabled={!editorialEnabled||jobBusy||job.publicationRevoked||job.pending===0} onClick={()=>void prepareBacklog(job)} className="rounded-md border border-bordeaux px-3 py-2 text-bordeaux disabled:opacity-50">{job.publicationRevoked?"Publicação cancelada":"Preparar fila editorial"}</button>
+          </li>)}</ul>}
         </div>
         {jobMessage&&<p role="status" className="mt-2 text-sm">{jobMessage}</p>}
       </section>}

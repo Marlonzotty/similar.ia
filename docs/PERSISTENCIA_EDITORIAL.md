@@ -24,3 +24,6 @@ A aplicação não apaga objetos antigos. Se upload e gravação no SQL se desen
 ## Teste de regressão reproduzível
 
 Em PostgreSQL descartável **no loopback**, criar um banco chamado `similar_editorial_test_...` (sufixo alfanumérico), migrar e rodar `npm run test:editorial -w apps/api` com `TEST_EDITORIAL_DATABASE_URL` apontando para ele. O teste sobe dois processos da API em sequência e simula R2 e scanner localmente; não testa as credenciais reais, assinaturas do antivírus nem dependências de OCR do ambiente de produção.
+
+## Lotes anteriores (Spec 005)
+Com o modo persistente já validado, o admin titular pode consultar os lotes em Laudos brutos, selecionar um lote e autorizar custo de 1 a 100 créditos. A preparação em grupos de até 100 cria somente rascunhos idempotentes, preservando PDF original, qualidade, estados de aprovação e registros legados. O modo database prepara o schema aditivo na inicialização. Nenhuma publicação ou anonimização é executada pela preparação. Lotes revogados ou com custo diferente são recusados; o token de importação não pode executar esta operação. A publicação continua dependente de direitos, cópia editorial anonimizada, scan limpo, aprovação e política vigente.

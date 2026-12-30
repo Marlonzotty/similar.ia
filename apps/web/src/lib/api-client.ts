@@ -374,6 +374,13 @@ export async function createLaudoImportAuthorization(token: string | null, autoP
   const result=await request<{id:string;token:string;expires_at:string;maxDocuments:number;maxBytes:number}>("/api/v1/admin/import-jobs",{method:"POST",token,body:{autoPublishCreditCost}});
   return {...result,apiBaseUrl:new URL(API_BASE_URL).origin};
 }
+export type EditorialBacklog={id:string;createdAt:string;creditCost:number|null;publicationRevoked:boolean;imported:number;pending:number};
+export async function listEditorialBacklogs(token:string|null){
+  return request<{enabled:boolean;jobs:EditorialBacklog[]}>("/api/v1/admin/import-jobs",{token});
+}
+export async function prepareEditorialBacklog(token:string|null,id:string,creditCost:number){
+  return request<{kind:"prepared";created:number;remaining:number}>(`/api/v1/admin/import-jobs/${encodeURIComponent(id)}/prepare-editorial`,{method:"POST",token,body:{authorizePublication:true,creditCost,limit:100}});
+}
 export async function revokeLaudoImportAuthorization(token: string | null) {
   return request<{revoked:boolean}>("/api/v1/admin/import-jobs/revoke",{method:"POST",token});
 }
