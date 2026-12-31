@@ -20,6 +20,7 @@ import { generateLegalTopicsSchema } from "../agent/schemas";
 import { generateLegalTopicsService, validateLegalTopicsRateLimit } from "../agent/service";
 import { getPublishedLaudFile } from "../ingestion/repository";
 import { getPdfStream } from "../files/object-storage";
+import { CLIENT_PDF_FILENAME, clientVisibleReport } from "./public-projection";
 
 export async function registerReportRoutes(app: FastifyInstance) {
   app.get(
@@ -111,7 +112,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
 
       await logReportViewed(report, actor).catch(() => request.log.warn("Report view audit unavailable"));
       return {
-        ...buildReportDetail(report),
+        ...buildReportDetail(report, actor.role),
         ...(creditsRemaining === undefined ? {} : { creditsRemaining })
       };
     }
@@ -159,7 +160,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       if (!file) return reply.code(410).send({ message: "Não há PDF disponível para este laudo." });
 
       await logReportDownloadRequested(report, actor).catch(() => request.log.warn("Report download audit unavailable"));
-      const displayFilename = Buffer.from(importedFilename ?? report.file.originalFilename ?? `${report.id}.pdf`).toString("utf8");
+      const displayFilename = Buffer.from(actor.role === "client" ? CLIENT_PDF_FILENAME : (importedFilename ?? report.file.originalFilename ?? `${report.id}.pdf`)).toString("utf8");
       const asciiFilename = displayFilename.replace(/[^\x20-\x7e]|["\\/]/gu, "_");
       const utf8Filename = encodeURIComponent(displayFilename).replace(/['()*]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
       return reply
@@ -197,7 +198,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       }
 
       const body = generateLegalTopicsSchema.parse(request.body ?? {});
-      const response = await generateLegalTopicsService(report, body, actor, request.log);
+      const response = await generateLegalTopicsService(actor.role === "client" ? clientVisibleReport(report) : report, body, actor, request.log);
 
       return reply.code(200).send(response);
     }

@@ -27,6 +27,7 @@ const envSchema = z.object({
   LAUD_STORAGE_DIR: z.string().min(1).default("./data/laudos"),
   EDITORIAL_STORE: z.enum(["memory", "database"]).default("memory"),
   EDITORIAL_CLAMSCAN_PATH: z.string().min(1).optional(),
+  EDITORIAL_SCAN_PUBLIC_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(1).max(512).optional()),
   CRM_STORE: z.enum(["memory", "database"]).default("memory"),
   CRM_ENABLED: z.preprocess((value) => value === "" ? undefined : value, z.enum(["true", "false"]).optional()),
   LAUD_OCR_IMAGE: z.string().min(1).default("jbarlow83/ocrmypdf-alpine@sha256:e28221f8e3e42fb4f560d146d347ad414b55d8ad1b46eaed112b7322b7a417f7"),

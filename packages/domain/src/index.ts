@@ -22,6 +22,21 @@ export const anonymizationStatusValues = [
 
 export type AnonymizationStatus = (typeof anonymizationStatusValues)[number];
 
+// A receipt attests to the security scan only; it does not attest to privacy or editorial approval.
+export type EditorialScanReceipt = {
+  version: 1;
+  receiptId: string;
+  reportId: string;
+  sha256: string;
+  sizeBytes: number;
+  scannedAt: string;
+  definitionsAt: string;
+  definitionsVersion: number;
+  engineVersion: string;
+  result: "clean";
+  signature: string;
+};
+
 export type ReportFileState = {
   uploaded: boolean;
   malwareScanStatus: "pending" | "clean" | "flagged" | "failed";
@@ -29,6 +44,8 @@ export type ReportFileState = {
   originalFilename?: string | null;
   mimeType?: string | null;
   sizeBytes?: number | null;
+  sha256?: string;
+  scanReceipt?: EditorialScanReceipt;
 };
 
 export type ReportActor = {

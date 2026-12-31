@@ -213,7 +213,7 @@ export async function updateAdminReport(id: string, token: string | null, body: 
 export async function uploadAdminReportFile(
   id: string,
   token: string | null,
-  file: { filename: string; mimeType: string; sizeBytes: number; contentBase64: string }
+  file: { filename: string; mimeType: string; sizeBytes: number; contentBase64: string; scanReceipt?: unknown }
 ) {
   return request<{ fileId: string; ocrStatus: string; scanStatus: string }>(`/api/v1/admin/reports/${id}/file`, {
     method: "POST",

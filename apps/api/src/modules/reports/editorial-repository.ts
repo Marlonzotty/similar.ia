@@ -17,6 +17,16 @@ export class EditorialConflictError extends Error {
   }
 }
 
+export class EditorialScanReplayError extends Error {
+  readonly statusCode = 409;
+  constructor() { super("Comprovante de scan já utilizado. Gere outro comprovante."); }
+}
+
+export async function hasUsedScanReceipt(receiptId: string) {
+  const result = await queryDatabase("SELECT 1 FROM editorial_audit_events WHERE action='report.file.uploaded' AND payload ? 'scanReceiptId' AND payload->>'scanReceiptId'=$1 LIMIT 1", [receiptId]);
+  return Boolean(result.rowCount);
+}
+
 export async function prepareEditorialSchema() {
   const root=basename(process.cwd()).toLowerCase()==="api"?resolve(process.cwd(),"../.."):process.cwd();
   const sql=await readFile(resolve(root,"infra/db/editorial.sql"),"utf8");
@@ -79,6 +89,10 @@ export async function writeEditorialChange(report: Report, expectedVersion: numb
     });
   } catch (error) {
     if (error instanceof EditorialConflictError) throw error;
+    if ((error as { code?: string; constraint?: string })?.code === "23505" &&
+        (error as { constraint?: string }).constraint === "editorial_audit_scan_receipt_once_idx") {
+      throw new EditorialScanReplayError();
+    }
     // Constraint errors can contain the entire JSON snapshot; do not send these to the request logger.
     throw new Error("Editorial transaction failed");
   }

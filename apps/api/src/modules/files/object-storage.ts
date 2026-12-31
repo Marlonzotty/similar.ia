@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
+import { EDITORIAL_PDF_MAX_BYTES, pdfDigest } from "./editorial-scan-receipt";
 const endpoint = process.env.STORAGE_ENDPOINT;
 const bucket = process.env.STORAGE_BUCKET;
 const client = endpoint && bucket && process.env.STORAGE_ACCESS_KEY && process.env.STORAGE_SECRET_KEY
@@ -65,6 +66,27 @@ export async function getEditorialPdfStream(reportId: string, fileId: string, ke
   validateEditorialKey(reportId, fileId, key);
   const storage = verifyEditorialStorageConfig();
   return getPdfStream(`r2://${storage.bucket}/${key}`);
+}
+
+// Buffer at most the normal editorial upload limit before returning any bytes.
+export async function getVerifiedEditorialPdf(reportId: string, fileId: string, key: string, expectedBytes: number | null | undefined, sha256: string) {
+  if (!expectedBytes || expectedBytes > EDITORIAL_PDF_MAX_BYTES || !/^[a-f0-9]{64}$/u.test(sha256)) {
+    throw new Error("Invalid editorial file integrity metadata");
+  }
+  const stream = await getEditorialPdfStream(reportId, fileId, key);
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const data of stream) {
+    const chunk = Buffer.from(data);
+    total += chunk.byteLength;
+    if (total > expectedBytes) {
+      throw new Error("Editorial file exceeds its verified size");
+    }
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks, total);
+  if (total !== expectedBytes || pdfDigest(bytes) !== sha256) throw new Error("Editorial file integrity mismatch");
+  return bytes;
 }
 
 // Dedicated CRM bucket and credentials. Never reuse the laudos configuration.

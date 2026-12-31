@@ -1,12 +1,14 @@
-import type { Report, ReportActor, ReportDetail, ReportTransition, RoleCode } from "@similiaria/domain";
+import type { EditorialScanReceipt, Report, ReportActor, ReportDetail, ReportTransition, RoleCode } from "@similiaria/domain";
 import { canTransitionReport } from "@similiaria/domain";
 import { addAuditLog } from "../audit/store";
 import { deleteReportFile, getReportFile, saveReportFile } from "../files/store";
 import { getReportById, getReportForEdit, listReports, saveReport } from "./store";
 import { env } from "../../config/env";
-import { putEditorialPdf, getEditorialPdfStream, verifyEditorialPdf } from "../files/object-storage";
+import { putEditorialPdf, getEditorialPdfStream, getVerifiedEditorialPdf, verifyEditorialPdf } from "../files/object-storage";
 import { scanEditorialPdf } from "../files/editorial-scan";
-import { findEditorialReport } from "./editorial-repository";
+import { EditorialScanReplayError, findEditorialReport, hasUsedScanReceipt } from "./editorial-repository";
+import { pdfDigest, verifyCleanReceipt } from "../files/editorial-scan-receipt";
+import { clientVisibleReport, importedEditorialMetadataReady } from "./public-projection";
 import type { CreateReportInput, UpdateReportInput } from "./schemas";
 
 const timestamp = () => new Date().toISOString();
@@ -71,7 +73,8 @@ export function canAccessReport(report: Report, role: RoleCode) {
   return role !== "client" || report.status === "published";
 }
 
-export function buildReportDetail(report: Report): ReportDetail {
+export function buildReportDetail(report: Report, role: RoleCode = "admin"): ReportDetail {
+  if (role === "client") report = clientVisibleReport(report);
   return {
     id: report.id,
     title: report.title,
@@ -127,7 +130,7 @@ export async function updateReportService(id: string, input: UpdateReportInput, 
   if (env.EDITORIAL_STORE === "database" && report.status === "published" && !current.objectKey) {
     throw Object.assign(new Error("Este laudo do acervo precisa de um cadastro editorial próprio para ser alterado."), { statusCode: 409 });
   }
-  const returnToDraft = env.EDITORIAL_STORE === "database" && report.status === "published";
+  const returnToDraft = env.EDITORIAL_STORE === "database" && ["published", "approved", "pending_review"].includes(report.status);
   const updated: Report = {
     ...report,
     ...input,
@@ -154,6 +157,7 @@ type AttachReportFileInput = {
   mimeType: "application/pdf";
   sizeBytes: number;
   bytes?: Buffer;
+  scanReceipt?: EditorialScanReceipt;
 };
 
 export async function attachReportFileService(id: string, input: AttachReportFileInput, actor: ReportActor) {
@@ -162,11 +166,22 @@ export async function attachReportFileService(id: string, input: AttachReportFil
   const { report, version } = current;
   const persistent = env.EDITORIAL_STORE === "database";
   if (persistent && !input.bytes) return { kind: "missing_file" as const };
+  if (input.scanReceipt && (!persistent || env.EDITORIAL_CLAMSCAN_PATH || !input.bytes)) return { kind: "receipt_invalid" as const };
   const fileId = crypto.randomUUID();
   let objectKey: string | undefined;
   let scanStatus: Report["file"]["malwareScanStatus"] = "clean";
+  let scanReceipt: EditorialScanReceipt | undefined;
+  const sha256 = persistent && input.bytes ? pdfDigest(input.bytes) : undefined;
   if (persistent && input.bytes) {
-    scanStatus = await scanEditorialPdf(input.bytes);
+    if (input.scanReceipt) {
+      const verified = verifyCleanReceipt(input.scanReceipt, id, input.bytes, env.EDITORIAL_SCAN_PUBLIC_KEY);
+      if (!verified) return { kind: "receipt_invalid" as const };
+      if (await hasUsedScanReceipt(verified.receiptId)) return { kind: "receipt_replayed" as const };
+      scanReceipt = verified;
+      scanStatus = "clean";
+    } else {
+      scanStatus = await scanEditorialPdf(input.bytes);
+    }
     if (scanStatus === "flagged") return { kind: "file_flagged" as const };
     try { objectKey = await putEditorialPdf(id, fileId, input.bytes); }
     catch { return { kind: "storage_unavailable" as const }; }
@@ -181,18 +196,28 @@ export async function attachReportFileService(id: string, input: AttachReportFil
       id: fileId,
       originalFilename: input.filename,
       mimeType: input.mimeType,
-      sizeBytes: input.sizeBytes
+      sizeBytes: input.sizeBytes,
+      ...(sha256 ? { sha256 } : {}),
+      ...(scanReceipt ? { scanReceipt } : {})
     },
     updatedAt: timestamp()
   };
 
-  await saveReport(updated, version, {
-    actorUserId: actor.id,
-    entityType: "report",
-    entityId: updated.id,
-    action: "report.file.uploaded",
-    payload: { fileId, sizeBytes: input.sizeBytes, scanStatus, status: updated.status }
-  }, objectKey);
+  try {
+    await saveReport(updated, version, {
+      actorUserId: actor.id,
+      entityType: "report",
+      entityId: updated.id,
+      action: "report.file.uploaded",
+      payload: { fileId, sizeBytes: input.sizeBytes, scanStatus, status: updated.status,
+        ...(sha256 ? { sha256 } : {}),
+        ...(scanReceipt ? { scanReceiptId: scanReceipt.receiptId, scannedAt: scanReceipt.scannedAt, definitionsAt: scanReceipt.definitionsAt,
+          definitionsVersion: scanReceipt.definitionsVersion, engineVersion: scanReceipt.engineVersion } : {}) }
+    }, objectKey);
+  } catch (error) {
+    if (error instanceof EditorialScanReplayError) return { kind: "receipt_replayed" as const };
+    throw error;
+  }
 
   if (!persistent) {
     if (input.bytes) saveReportFile(id, { filename: input.filename, mimeType: input.mimeType, bytes: input.bytes });
@@ -235,6 +260,7 @@ export async function transitionReportService(
     return {kind:"invalid" as const,reason:"O laudo ou o custo foi alterado; revise antes de publicar."};
   }
   if (env.EDITORIAL_STORE === "database" && transition === "publish") {
+    if (!importedEditorialMetadataReady(report)) return { kind: "invalid" as const, reason: "Complete e revise a atividade, resumo e conclusão do laudo importado antes de publicar." };
     if (!objectKey || !report.file.id || report.hasPersonalData) {
       return { kind: "invalid" as const, reason: "Anexe o PDF editorial e confirme que o arquivo não contém dados pessoais antes de publicar." };
     }
@@ -250,8 +276,17 @@ export async function transitionReportService(
   }
 
   if (env.EDITORIAL_STORE === "database" && transition === "publish" && objectKey && report.file.id) {
-    try { await verifyEditorialPdf(report.id, report.file.id, objectKey, report.file.sizeBytes); }
-    catch { return { kind: "invalid" as const, reason: "Não foi possível confirmar o PDF no armazenamento. Nada foi publicado." }; }
+    try {
+      await verifyEditorialPdf(report.id, report.file.id, objectKey, report.file.sizeBytes);
+      if (report.file.sha256) {
+        const bytes = await getVerifiedEditorialPdf(report.id, report.file.id, objectKey, report.file.sizeBytes, report.file.sha256);
+        if (report.file.scanReceipt && !verifyCleanReceipt(report.file.scanReceipt, report.id, bytes, env.EDITORIAL_SCAN_PUBLIC_KEY)) {
+          return { kind: "invalid" as const, reason: "Comprovante de scan expirado ou inválido. Anexe novamente o PDF com um scan atualizado e revise." };
+        }
+      } else if (report.file.scanReceipt) {
+        return { kind: "invalid" as const, reason: "Comprovante de scan sem integridade do PDF." };
+      }
+    } catch { return { kind: "invalid" as const, reason: "Não foi possível confirmar o PDF no armazenamento. Nada foi publicado." }; }
   }
 
   const status = nextStatusFor(transition);
@@ -292,6 +327,10 @@ export async function buildReportDownloadContent(report: Report): Promise<{ file
       if (!key || !fileId || stored.snapshot.file.id !== fileId || stored.snapshot.status !== report.status) {
         return { file: null, allowLegacy: false };
       }
+      if (stored.snapshot.file.sha256) {
+        return { file: await getVerifiedEditorialPdf(report.id, fileId, key, stored.snapshot.file.sizeBytes, stored.snapshot.file.sha256), allowLegacy: false };
+      }
+      if (stored.snapshot.file.scanReceipt) return { file: null, allowLegacy: false };
       return { file: await getEditorialPdfStream(report.id, fileId, key), allowLegacy: false };
     }
   }

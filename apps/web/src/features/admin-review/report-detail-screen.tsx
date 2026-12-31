@@ -60,6 +60,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
   const [workflowMessage, setWorkflowMessage] = useState<string | null>(null);
   const [workflowNote, setWorkflowNote] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedScanReceipt, setSelectedScanReceipt] = useState<File | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const storedUser = useSessionUser();
 
@@ -73,6 +74,7 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
       report.status === "approved" &&
       report.anonymizationStatus === "sanitized" &&
       !report.isSensitive &&
+      !report.hasPersonalData &&
       report.file.malwareScanStatus === "clean"
   );
 
@@ -138,17 +140,25 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
 
     try {
       const contentBase64 = await readFileAsDataUrl(selectedFile);
+      let scanReceipt: unknown;
+      if (selectedScanReceipt) {
+        if (selectedScanReceipt.size > 8192) throw new Error("Comprovante de scan inválido.");
+        try { scanReceipt = JSON.parse(await selectedScanReceipt.text()); }
+        catch { throw new Error("Selecione o comprovante JSON emitido pela estação de verificação."); }
+      }
       const attached = await uploadAdminReportFile(reportId, token, {
         filename: selectedFile.name,
         mimeType: selectedFile.type,
         sizeBytes: selectedFile.size,
-        contentBase64
+        contentBase64,
+        ...(selectedScanReceipt ? { scanReceipt } : {})
       });
       await refreshReport();
       setWorkflowMessage(attached.scanStatus === "clean"
         ? "PDF anexado ao laudo."
         : "PDF anexado. A publicação fica bloqueada até a verificação de segurança do arquivo.");
       setSelectedFile(null);
+      setSelectedScanReceipt(null);
     } catch (uploadError) {
       setWorkflowMessage(uploadError instanceof Error ? uploadError.message : "Falha ao anexar o PDF.");
     } finally {
@@ -201,6 +211,8 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
       if (report.anonymizationStatus !== "sanitized") {
         return "Somente laudos com anonymizationStatus = sanitized podem ser publicados.";
       }
+
+      if (report.hasPersonalData) return "Remova dados pessoais do PDF e revise os metadados antes de publicar.";
 
       if (report.isSensitive) {
         return "Documentos sensiveis nao podem ser publicados.";
@@ -292,6 +304,14 @@ export function ReportDetailScreen({ reportId }: ReportDetailScreenProps) {
                   onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
                   type="file"
                 />
+                <div>
+                  <label className="block text-sm font-medium" htmlFor="editorial-scan-receipt">Comprovante de scan (opcional)</label>
+                  <p className="mb-2 text-xs leading-relaxed text-ink-charcoal/75">
+                    Quando não houver scanner no servidor, selecione o JSON assinado pela estação de verificação autorizada para este laudo e PDF. Não é prova de anonimização.
+                  </p>
+                  <input id="editorial-scan-receipt" type="file" accept="application/json,.json" className="block w-full text-sm"
+                    onChange={(event) => setSelectedScanReceipt(event.target.files?.[0] ?? null)} />
+                </div>
                 <button
                   className="min-h-11 rounded-md bg-bordeaux px-5 py-3 text-sm font-semibold text-white"
                   disabled={busyAction === "upload"}
