@@ -5,7 +5,7 @@
 - [x] T03: índice de consumo único e validação de integridade no armazenamento.
 - [x] T04: formulário admin e projeção de cliente.
 - [x] T05: testes unitários e integração em banco descartável com R2 simulado.
-- [ ] T06: executar scanner oficial com definições atualizadas numa estação isolada.
+- [x] T06: executar scanner oficial com definições atualizadas numa estação isolada (arquivos sintéticos; emissão verificada e PDF criptografado recusado).
 - [ ] T07: após aprovação/revisão do PR, testar implantação e rotação de chave em homologação.
 - [ ] T08: revisar direitos, cada página e metadados da edição antes de aprovação/publicação. Sem inferir anonimização de OCR ou de antivírus.
 - [ ] T09: inventariar fallback histórico e validar cópias antigas em etapa separada.
