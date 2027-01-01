@@ -62,7 +62,11 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
         setReport(result);
         if (result.creditsRemaining !== undefined) {
           updateStoredSessionCredits(result.creditsRemaining);
-          setMessage(`Leitura registrada. Saldo restante: ${result.creditsRemaining} crédito(s).`);
+          setMessage(result.creditsCharged === 0
+            ? `Laudo já desbloqueado, sem nova cobrança. Saldo: ${result.creditsRemaining} crédito(s).`
+            : result.creditsCharged !== undefined
+              ? `Laudo desbloqueado: ${result.creditsCharged} crédito(s). Saldo: ${result.creditsRemaining} crédito(s).`
+              : `Leitura registrada. Saldo restante: ${result.creditsRemaining} crédito(s).`);
         }
       })
       .catch((loadError) => {
@@ -170,7 +174,7 @@ export function ReportViewScreen({ reportId }: ReportViewScreenProps) {
                   ["Ano", report.documentYear > 0 ? report.documentYear : "Não informado"], ["Estado", report.stateCode], ["Região", report.regionCode],
                   ["Documento", report.documentType], ["Tese", report.thesisType], ["CBO", report.cboCode],
                   ["CNAE", report.cnaeCode], ["Fonte", report.sourceName], ["Publicado em", formatDate(report.publishedAt)],
-                  ["Custo desta leitura", `${report.creditCost ?? 1} ${(report.creditCost ?? 1) === 1 ? "crédito" : "créditos"}`]
+                  ["Custo do primeiro acesso", `${report.creditCost ?? 1} ${(report.creditCost ?? 1) === 1 ? "crédito" : "créditos"}`]
                 ].map(([label, value]) => (
                   <div key={label} className="min-w-0">
                     <dt className="font-medium text-bordeaux">{label}</dt>

@@ -97,6 +97,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       }
 
       let creditsRemaining: number | undefined;
+      let creditsCharged: number | undefined;
       if (actor.role === "client") {
         const consumption = await consumeCreditsForLaud(actor.id, report.id, getReportCreditCost(report));
         if (!consumption.ok) {
@@ -107,12 +108,14 @@ export async function registerReportRoutes(app: FastifyInstance) {
           });
         }
         creditsRemaining = consumption.balance;
+        creditsCharged = consumption.chargedCredits;
       }
 
       await logReportViewed(report, actor).catch(() => request.log.warn("Report view audit unavailable"));
       return {
         ...buildReportDetail(report),
-        ...(creditsRemaining === undefined ? {} : { creditsRemaining })
+        ...(creditsRemaining === undefined ? {} : { creditsRemaining }),
+        ...(creditsCharged === undefined ? {} : { creditsCharged })
       };
     }
   );

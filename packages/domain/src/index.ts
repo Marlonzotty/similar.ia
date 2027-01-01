@@ -152,6 +152,7 @@ export type ReportDetail = {
   updatedAt: string;
   creditCost?: number;
   creditsRemaining?: number;
+  creditsCharged?: number;
   file: {
     uploaded: boolean;
     originalFilename: string | null;

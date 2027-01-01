@@ -69,6 +69,20 @@ export async function consumeCreditsForLaud(userId: string, laudId: string, cred
     );
     const before = Number(wallet.rows[0]?.balance ?? 0);
 
+    // Lock the user's wallet before checking existing access: concurrent purchases
+    // for that user are serialized, including two detail requests for the same laudo.
+    // Existing access is independent of current balance or price; preserve historical spend.
+    const existing = await client.query(
+      `UPDATE user_laud_access
+       SET access_count = access_count + 1, last_access_at = GREATEST(last_access_at, NOW())
+       WHERE user_id = $1 AND laud_id = $2 AND access_count > 0
+       RETURNING laud_id`,
+      [userId, laudId]
+    );
+    if (existing.rowCount === 1) {
+      return { ok: true as const, balance: before, chargedCredits: 0 };
+    }
+
     if (before < creditCost) {
       return { ok: false as const, balance: before };
     }
@@ -85,16 +99,11 @@ export async function consumeCreditsForLaud(userId: string, laudId: string, cred
     );
     await client.query(
       `INSERT INTO user_laud_access (user_id, laud_id, credit_cost, access_count, total_credits_spent)
-       VALUES ($1, $2, $3, 1, $3)
-       ON CONFLICT (user_id, laud_id) DO UPDATE SET
-         credit_cost = EXCLUDED.credit_cost,
-         access_count = user_laud_access.access_count + 1,
-         total_credits_spent = user_laud_access.total_credits_spent + EXCLUDED.credit_cost,
-         last_access_at = NOW()`,
+       VALUES ($1, $2, $3, 1, $3)`,
       [userId, laudId, creditCost]
     );
 
-    return { ok: true as const, balance: after };
+    return { ok: true as const, balance: after, chargedCredits: creditCost };
   });
 }
 
