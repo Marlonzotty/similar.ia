@@ -9,3 +9,6 @@
 - [ ] T07: após aprovação/revisão do PR, testar implantação e rotação de chave em homologação.
 - [ ] T08: revisar direitos, cada página e metadados da edição antes de aprovação/publicação. Sem inferir anonimização de OCR ou de antivírus.
 - [ ] T09: inventariar fallback histórico e validar cópias antigas em etapa separada.
+- [x] T10: E2E worker importado, dois admins, publicação explícita, busca, acesso e download neutro; executar também com ClamAV real (01/01/2027).
+- [ ] T11: resolver cobrança repetida de GET de detalhe já desbloqueado (bloqueador antes da publicação real; mudança financeira separada).
+- [ ] T12: reconciliar status comercial bruto/estado editorial para contadores, sem liberar PDF bruto (observação do E2E).
