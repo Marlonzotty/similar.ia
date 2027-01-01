@@ -2,12 +2,14 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { getActorFromRequest } from "../auth/plugin";
 import { attachReportFileService } from "../reports/service";
+import { EDITORIAL_PDF_MAX_BYTES, editorialScanReceiptSchema } from "./editorial-scan-receipt";
 
 const uploadReportFileSchema = z.object({
   filename: z.string().min(1).max(255).refine((value) => !/[\r\n"]/u.test(value), "Invalid filename"),
   mimeType: z.literal("application/pdf"),
-  sizeBytes: z.number().int().positive().max(15 * 1024 * 1024),
-  contentBase64: z.string().min(1).max(21 * 1024 * 1024).optional()
+  sizeBytes: z.number().int().positive().max(EDITORIAL_PDF_MAX_BYTES),
+  contentBase64: z.string().min(1).max(21 * 1024 * 1024).optional(),
+  scanReceipt: editorialScanReceiptSchema.optional()
 });
 
 function decodePdf(contentBase64: string) {
@@ -49,7 +51,8 @@ export async function registerFileRoutes(app: FastifyInstance) {
           filename: input.filename,
           mimeType: input.mimeType,
           sizeBytes: input.sizeBytes,
-          bytes
+          bytes,
+          scanReceipt: input.scanReceipt
         },
         actor
       );
@@ -60,6 +63,8 @@ export async function registerFileRoutes(app: FastifyInstance) {
 
       if (result.kind === "missing_file") return reply.code(400).send({ message: "Selecione o PDF para anexar." });
       if (result.kind === "file_flagged") return reply.code(422).send({ message: "O PDF foi bloqueado pela verificação de segurança." });
+      if (result.kind === "receipt_invalid") return reply.code(422).send({ message: "Comprovante de scan inválido, expirado ou indisponível nesta configuração." });
+      if (result.kind === "receipt_replayed") return reply.code(409).send({ message: "Comprovante de scan já utilizado. Gere outro comprovante." });
       if (result.kind === "storage_unavailable") return reply.code(503).send({ message: "Não foi possível guardar o PDF. O laudo não foi alterado." });
       return reply.code(201).send(result.file);
     }

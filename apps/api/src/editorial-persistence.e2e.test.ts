@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -45,8 +45,16 @@ test("editorial metadata, audit and PDF survive a fresh API process", { skip: !d
       response.end(request.method === "HEAD" ? undefined : bytes);
     }
   });
-  const scanner = join(scratch, "scanner.sh");
-  await writeFile(scanner, '#!/bin/sh\nfor path do :; done\ncase "$(cat "$path")" in *FIXTURE_BLOCKED*) exit 1;; esac\nprintf "%s: OK\\n" "$path"\n', { mode: 0o700 });
+  // A test-only executable is needed on Windows: execFile cannot run a .sh directly.
+  const scanner = join(scratch, process.platform === "win32" ? "scanner-fixture.exe" : "scanner.sh");
+  if (process.platform === "win32") {
+    const source = join(scratch, "scanner-fixture.cs");
+    await writeFile(source, 'using System; using System.IO; class TestScanner { static int Main(string[] args) { string path = args[args.Length - 1]; if (File.ReadAllText(path).Contains("FIXTURE_BLOCKED")) return 1; Console.WriteLine(path + ": OK"); return 0; } }');
+    const compiler = join(process.env.WINDIR ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    execFileSync(compiler, ["/nologo", "/target:exe", "/out:" + scanner, source], { stdio: "pipe", windowsHide: true });
+  } else {
+    await writeFile(scanner, '#!/bin/sh\nfor path do :; done\ncase "$(cat "$path")" in *FIXTURE_BLOCKED*) exit 1;; esac\nprintf "%s: OK\\n" "$path"\n', { mode: 0o700 });
+  }
   s3.listen(0, "127.0.0.1");
   await once(s3, "listening");
   try {

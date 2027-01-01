@@ -2,6 +2,7 @@ import type { Report, RoleCode, SearchFilters, SearchResultItem } from "@similia
 import { env } from "../../config/env";
 import { createEmbeddings, isAiProviderConfigured } from "../ai/provider";
 import { listReports } from "../reports/store";
+import { clientVisibleReport } from "../reports/public-projection";
 
 const harmfulAgentLabels: Record<string, string> = {
   noise: "Ruido",
@@ -54,7 +55,7 @@ function normalizeText(value: string) {
 
 async function getVisibleReports(role: RoleCode) {
   const reports = await listReports();
-  return role === "client" ? reports.filter((report) => report.status === "published") : reports;
+  return role === "client" ? reports.filter((report) => report.status === "published").map(clientVisibleReport) : reports;
 }
 
 function matchesArrayFilter<T>(selected: T[] | undefined, current: T) {

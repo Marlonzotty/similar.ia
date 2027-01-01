@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { canTransitionReport, type Report } from "@similiaria/domain";
+import { clientVisibleReport, importedEditorialMetadataReady } from "./public-projection";
+import { extractCatalogPreview } from "../ingestion/catalog-preview";
 
 function buildBaseReport(): Report {
   return {
@@ -73,4 +75,26 @@ test("canTransitionReport blocks publish when credit cost is missing", () => {
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /credit cost/i);
+});
+
+test("client projection masks private metadata and old raw OCR without changing publication status", () => {
+  const report = {
+    ...buildBaseReport(), status: "published" as const, anonymizationStatus: "pending" as const,
+    sourceName: "private-institution-marker", reviewNote: "private-review-marker",
+    technicalSummary: "raw-secret-marker", conclusionText: "raw-secret-marker", workActivity: "raw-secret-marker",
+    catalogPreview: extractCatalogPreview("Cargo: Motorista"), file: { ...buildBaseReport().file, originalFilename: "private-filename-marker.pdf" }
+  };
+  const projection = clientVisibleReport(report);
+  assert.equal(projection.status, "published");
+  assert.equal(projection.file.originalFilename, "laudo.pdf");
+  assert.equal(projection.reviewNote, null);
+  assert.ok(!JSON.stringify(projection).includes("marker"));
+  assert.equal(report.reviewNote, "private-review-marker");
+});
+
+test("imported publication must replace known editorial placeholders", () => {
+  const report = { ...buildBaseReport(), catalogPreview: extractCatalogPreview("Cargo: Motorista") };
+  assert.equal(importedEditorialMetadataReady(report), true);
+  assert.equal(importedEditorialMetadataReady({ ...report, technicalSummary: "A confirmar na revisão editorial." }), false);
+  assert.equal(importedEditorialMetadataReady({ ...report, workActivity: "" }), false);
 });

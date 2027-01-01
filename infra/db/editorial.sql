@@ -32,3 +32,9 @@ CREATE INDEX IF NOT EXISTS editorial_audit_events_entity_time_idx
   ON editorial_audit_events(entity_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS editorial_audit_events_time_idx
   ON editorial_audit_events(created_at DESC, id DESC);
+
+-- Receipt IDs are consumed atomically with the report/file change and audit event.
+-- Existing audit events have no scanReceiptId and are not touched.
+CREATE UNIQUE INDEX IF NOT EXISTS editorial_audit_scan_receipt_once_idx
+  ON editorial_audit_events ((payload->>'scanReceiptId'))
+  WHERE action='report.file.uploaded' AND payload ? 'scanReceiptId';
