@@ -180,7 +180,7 @@ function ResultCard({ item, showCreditCost }: { item: SearchResultItem; showCred
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs leading-5 text-ink-charcoal">
           {details}
-          {showCreditCost && creditCost !== null && creditCost > 0 ? <span className="block font-semibold">{creditCost} {creditCost === 1 ? "crédito" : "créditos"} para abrir</span> : null}
+          {showCreditCost && creditCost !== null && creditCost > 0 ? <span className="block font-semibold">{creditCost} {creditCost === 1 ? "crédito" : "créditos"} no primeiro acesso</span> : null}
         </p>
         <Link
           className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-bordeaux px-4 py-2.5 text-sm font-semibold text-surface-cream transition hover:bg-bordeaux-soft"
